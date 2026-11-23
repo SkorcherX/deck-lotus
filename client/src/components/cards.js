@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { pickWishlist } from '../utils/wishlistPicker.js';
 import { CONDITIONS, conditionLabel } from '../../../src/shared/conditions.js';
 import { showLoading, hideLoading, formatMana, formatOracleText, debounce, showModal, hideModal, showToast } from '../utils/ui.js';
 import { toggleOwnership, ownershipToggleAttrs, paintOwnershipToggle } from '../utils/ownershipToggle.js';
@@ -688,6 +689,10 @@ function renderCards(cards, { append = false } = {}) {
           <button class="want-btn" data-card-id="${card.id}" title="Add to shopping list">
             <i class="ph ph-bookmark-simple"></i>
           </button>
+          <!-- Not ready to buy: a wishlist, which no shopping total counts. -->
+          <button class="wish-btn" data-card-id="${card.id}" title="Add to a wishlist">
+            <i class="ph ph-heart"></i>
+          </button>
         </div>
         <div class="card-tile-actions card-tile-actions-right">
           ${zoomButton(card.large_image_url || card.image_url, card.name)}
@@ -712,7 +717,7 @@ function renderCards(cards, { append = false } = {}) {
   // Add click handlers to show card details
   cardsGrid.querySelectorAll('.card-item').forEach(item => {
     item.addEventListener('click', async (e) => {
-      if (e.target.closest('.quick-add-btn') || e.target.closest('.want-btn')) return;
+      if (e.target.closest('.quick-add-btn') || e.target.closest('.want-btn') || e.target.closest('.wish-btn')) return;
       const cardId = item.dataset.cardId;
       await showCardDetail(cardId);
     });
@@ -745,6 +750,23 @@ function renderCards(cards, { append = false } = {}) {
         refreshWantSummary();
       } catch (error) {
         showToast('Could not add to the shopping list: ' + error.message, 'error');
+      }
+    });
+  });
+
+  // Wishlist handlers: pick a list, then add the card's cheapest printing.
+  cardsGrid.querySelectorAll('.wish-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const list = await pickWishlist(btn);
+      if (!list) return;
+      try {
+        const { added } = await api.addWishlistItem(list.id, { cardId: parseInt(btn.dataset.cardId, 10) });
+        btn.classList.add('wished');
+        btn.innerHTML = '<i class="ph ph-heart-fill"></i>';
+        showToast(`${added.name} added to ${list.name}`, 'success', 1500);
+      } catch (error) {
+        showToast('Could not add to the wishlist: ' + error.message, 'error');
       }
     });
   });

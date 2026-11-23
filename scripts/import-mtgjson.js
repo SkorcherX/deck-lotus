@@ -915,6 +915,19 @@ async function main() {
           `).all()
         : [];
 
+      // Wishlist cards (migration 055) cascade away with printings the same
+      // way. The lists themselves hang off users and survive; only the items
+      // need carrying across, by uuid, back onto the same wishlist_id.
+      const wishlistItemsBackup = hasTable('wishlist_items')
+        ? targetDb.prepare(`
+            SELECT wi.wishlist_id, wi.quantity, wi.is_foil, wi.note,
+                   wi.created_at, wi.updated_at,
+                   p.uuid as printing_uuid
+            FROM wishlist_items wi
+            JOIN printings p ON wi.printing_id = p.id
+          `).all()
+        : [];
+
       // Create backup directory if it doesn't exist
       const BACKUP_DIR = path.join(DATA_DIR, 'backups');
       if (!fs.existsSync(BACKUP_DIR)) {
@@ -935,7 +948,8 @@ async function main() {
           owned_printings: ownedPrintingsBackup,
           trade_items: tradeItemsBackup,
           deck_card_disruptions: disruptionsBackup,
-          shopping_list_items: shoppingListBackup
+          shopping_list_items: shoppingListBackup,
+          wishlist_items: wishlistItemsBackup
         }
       };
 
@@ -992,6 +1006,7 @@ async function main() {
       targetDb._tradeItemsBackup = tradeItemsBackup;
       targetDb._disruptionsBackup = disruptionsBackup;
       targetDb._shoppingListBackup = shoppingListBackup;
+      targetDb._wishlistItemsBackup = wishlistItemsBackup;
       targetDb._safetyBackupPath = safetyBackupPath;
     }
 
@@ -1346,6 +1361,38 @@ async function main() {
         // Unlike a trade, a list that lost a row is still a coherent list —
         // it just has fewer cards on it. Nothing is cancelled here.
         console.log(`  ⚠️  ${shoppingResult.notFound} wanted cards not found in new import`);
+      }
+    }
+
+    // STEP 9b: Restore wishlist cards. is_foil travels for the same reason
+    // as above — it is half the unique key.
+    if (targetDb._wishlistItemsBackup && targetDb._wishlistItemsBackup.length > 0) {
+      console.log('\n🔄 Restoring wishlists...');
+      const insertWishlistItem = targetDb.prepare(`
+        INSERT OR IGNORE INTO wishlist_items
+          (wishlist_id, printing_id, quantity, is_foil, note, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      const getWishlistPrintingId = targetDb.prepare('SELECT id FROM printings WHERE uuid = ? LIMIT 1');
+      const wishlistResult = targetDb.transaction((entries) => {
+        let restored = 0;
+        let notFound = 0;
+        for (const entry of entries) {
+          const printing = getWishlistPrintingId.get(entry.printing_uuid);
+          if (!printing) { notFound++; continue; }
+          try {
+            insertWishlistItem.run(entry.wishlist_id, printing.id, entry.quantity, entry.is_foil ?? 0,
+              entry.note ?? null, entry.created_at, entry.updated_at);
+            restored++;
+          } catch (e) {
+            notFound++;
+          }
+        }
+        return { restored, notFound };
+      })(targetDb._wishlistItemsBackup);
+      console.log(`✓ Restored ${wishlistResult.restored} wishlist entries`);
+      if (wishlistResult.notFound > 0) {
+        console.log(`  ⚠️  ${wishlistResult.notFound} wishlist cards not found in new import`);
       }
     }
 

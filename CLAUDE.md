@@ -660,3 +660,19 @@ taken on GitHub — only do it when explicitly asked.
   since it contests nothing. Brackets, power, combos and legality ignore the
   flag — a proxy plays as the real card. `backupService` carries it;
   `test/integration/proxyDecks.test.js` pins the claim rules.
+- Wishlists (migration 055, `wishlistService.js`, `/api/wishlists`, the
+  Wishlists page under Market) hold cards nobody is ready to buy. They are
+  **not a need**: nothing in readiness, deck shortfalls, `quantityNeeded` or
+  the wanted list reads them. They reach Shopping only two ways — "Price
+  this list" (`getShoppingList`/`getBulkBinList` with `wishlistId`, which
+  replaces the wanted half and mixes in no decks; the page's `flow.source`
+  is `'wishlist'` and its row edits go to `/api/wishlists/items`), and
+  "Move to wanted list" (`moveToWanted`, one transaction, `keep` to leave a
+  copy). Several named lists rather than tags, because the unit you price
+  is a group; a card may sit on more than one list. `wishlist_items` key on
+  `(wishlist_id, printing_id, is_foil)` and cascade with `printings`, so
+  `import-mtgjson.js` backs them up and restores them by uuid onto the same
+  `wishlist_id` (the lists hang off users and survive). `backupService`
+  carries both tables, items re-pointed through `wishlistIdMap` on a scoped
+  restore. Hearts on Browse Cards and EDHREC go through
+  `client/src/utils/wishlistPicker.js`.

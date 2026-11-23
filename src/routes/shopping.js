@@ -51,6 +51,7 @@ router.get('/', authenticate, (req, res, next) => {
     const shoppingList = getShoppingList(req.user.id, parseDeckIds(req.query.deckIds), {
       includeContested: req.query.includeContested === 'true',
       includeWanted: req.query.includeWanted !== 'false',
+      wishlistId: req.query.wishlistId ? parseInt(req.query.wishlistId, 10) : null,
     });
     res.json(shoppingList);
   } catch (error) {
@@ -191,6 +192,7 @@ router.get('/bulk', authenticate, (req, res, next) => {
       commonsOnly: commonsOnly !== 'false',
       includeContested: includeContested !== 'false',
       includeWanted: req.query.includeWanted !== 'false',
+      wishlistId: req.query.wishlistId ? parseInt(req.query.wishlistId, 10) : null,
     });
 
     res.json(list);

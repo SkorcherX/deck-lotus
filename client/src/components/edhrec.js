@@ -1,4 +1,5 @@
 import api from '../services/api.js';
+import { pickWishlist } from '../utils/wishlistPicker.js';
 import { showLoading, hideLoading, showToast } from '../utils/ui.js';
 import { showCardDetail } from './cards.js';
 import { TYPES, typeOf } from '../../../src/shared/pullLayout.js';
@@ -197,6 +198,9 @@ function render() {
       <button type="button" class="btn btn-sm btn-secondary" data-action="shopping" ${state.picked.size ? '' : 'disabled'}>
         <i class="ph ph-shopping-cart btn-icon"></i> Add to shopping list
       </button>
+      <button type="button" class="btn btn-sm btn-secondary" data-action="wishlist" ${state.picked.size ? '' : 'disabled'}>
+        <i class="ph ph-heart btn-icon"></i> Add to wishlist
+      </button>
       <button type="button" class="btn btn-sm btn-secondary" data-action="add-to-deck" ${state.picked.size ? '' : 'disabled'}>
         <i class="ph ph-plus-square btn-icon"></i> Add to deck
       </button>
@@ -384,6 +388,27 @@ async function addToShopping() {
     });
   } catch (error) {
     showToast(error.message || 'Could not add to the shopping list', 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+/** Every pick (owned or not, basics aside) onto a wishlist the user chooses. */
+async function addToWishlist(anchor) {
+  const { toBuy, have } = pickedForShopping();
+  const names = [...toBuy, ...have];
+  if (!names.length) return showToast('Only basic lands picked', 'info');
+  const list = await pickWishlist(anchor);
+  if (!list) return;
+  showLoading();
+  try {
+    const result = await api.addWishlistItemsBulk(list.id, names.map((n) => `1 ${n}`).join('\n'));
+    const missed = result.unresolved?.length || 0;
+    showToast(`Added ${result.added.length} to ${list.name}${missed ? ` (${missed} not found)` : ''}`, missed ? 'warning' : 'success', 6000, {
+      action: { label: 'Open wishlist', onClick: () => window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'wishlists' } })) },
+    });
+  } catch (error) {
+    showToast(error.message || 'Could not add to the wishlist', 'error');
   } finally {
     hideLoading();
   }
@@ -646,6 +671,7 @@ export function setupEdhrec() {
     if (action === 'refresh') lookup(state.query, true);
     else if (action === 'direction') { state.desc = !state.desc; render(); }
     else if (action === 'shopping') addToShopping();
+    else if (action === 'wishlist') addToWishlist(e.target.closest('[data-action]'));
     else if (action === 'deck') createDeck();
     else if (action === 'add-to-deck') addToDeck();
     else if (action === 'copy') copyList();

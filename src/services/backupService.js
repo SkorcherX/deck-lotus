@@ -160,6 +160,24 @@ export function createBackup(userId = null) {
     WHERE sli.user_id IN (${userIdsStr})
   `).all();
 
+  // Wishlists (migration 055): cards not yet a decision to buy. The items
+  // hang off a list, not a user, so they are scoped through it, and the
+  // printing travels as its uuid like everything else here.
+  backup.data.wishlists = db.prepare(`
+    SELECT id, user_id, name, note, created_at, updated_at
+    FROM wishlists
+    WHERE user_id IN (${userIdsStr})
+  `).all();
+  backup.data.wishlist_items = db.prepare(`
+    SELECT wi.id, wi.wishlist_id, wi.quantity, wi.is_foil, wi.note,
+           wi.created_at, wi.updated_at,
+           p.uuid as printing_uuid
+    FROM wishlist_items wi
+    JOIN wishlists w ON w.id = wi.wishlist_id
+    JOIN printings p ON wi.printing_id = p.id
+    WHERE w.user_id IN (${userIdsStr})
+  `).all();
+
   // Cards ticked off at a shop but not yet owned. Already denormalised by
   // card name in the table itself, so it needs no join.
   backup.data.found_cards = db.prepare(`
@@ -363,6 +381,8 @@ export function restoreBackup(backupData, options = {}) {
     owned_cards: 0,
     owned_printings: 0,
     shopping_list_items: 0,
+    wishlists: 0,
+    wishlist_items: 0,
     found_cards: 0,
     local_stores: 0,
     collection_shares: 0,
@@ -402,6 +422,8 @@ export function restoreBackup(backupData, options = {}) {
       db.prepare('DELETE FROM owned_cards WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM owned_printings WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM shopping_list_items WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM wishlist_items WHERE wishlist_id IN (SELECT id FROM wishlists WHERE user_id = ?)').run(userId);
+      db.prepare('DELETE FROM wishlists WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM found_cards WHERE user_id = ?').run(userId);
       // Stores are shared; only this user's view of them is theirs to replace.
       db.prepare('DELETE FROM local_store_prefs WHERE user_id = ?').run(userId);
@@ -431,6 +453,8 @@ export function restoreBackup(backupData, options = {}) {
       db.prepare('DELETE FROM owned_cards').run();
       db.prepare('DELETE FROM owned_printings').run();
       db.prepare('DELETE FROM shopping_list_items').run();
+      db.prepare('DELETE FROM wishlist_items').run();
+      db.prepare('DELETE FROM wishlists').run();
       db.prepare('DELETE FROM found_cards').run();
       db.prepare('DELETE FROM local_stores').run();
       db.prepare('DELETE FROM collection_shares').run();
@@ -587,6 +611,37 @@ export function restoreBackup(backupData, options = {}) {
         row.note, row.created_at, row.updated_at
       );
     }, (r) => `Wanted card ${r.printing_uuid}`);
+
+    // Wishlists: a scoped restore gets fresh list ids, so items find their
+    // list through this map — the same shape as deckIdMap. An item whose list
+    // is not in the restore is dropped rather than attached to a guess.
+    const insertWishlist = db.prepare(`
+      INSERT OR REPLACE INTO wishlists (id, user_id, name, note, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    const wishlistIdMap = new Map();
+    restoreRows('wishlists', (backupData.data.wishlists || []).filter(mine), (row) => {
+      const info = insertWishlist.run(
+        rowId(row.id), owner(row), row.name, row.note ?? null, row.created_at, row.updated_at
+      );
+      wishlistIdMap.set(row.id, scoped ? Number(info.lastInsertRowid) : row.id);
+    }, (r) => `Wishlist ${r.name}`);
+
+    const insertWishlistItem = db.prepare(`
+      INSERT OR REPLACE INTO wishlist_items (id, wishlist_id, printing_id, quantity, is_foil, note, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    restoreRows('wishlist_items', (backupData.data.wishlist_items || []).filter((r) => wishlistIdMap.has(r.wishlist_id)), (row) => {
+      const printingId = printingIdFor(row.printing_uuid);
+      if (!printingId) {
+        results.errors.push(`Printing UUID ${row.printing_uuid} not found (wishlist)`);
+        return false;
+      }
+      insertWishlistItem.run(
+        rowId(row.id), wishlistIdMap.get(row.wishlist_id), printingId, row.quantity,
+        row.is_foil ? 1 : 0, row.note ?? null, row.created_at, row.updated_at
+      );
+    }, (r) => `Wishlist card ${r.printing_uuid}`);
 
     // found_cards holds card_id as a plain integer with the name beside it,
     // so the name is what restores and the id is looked up fresh.
