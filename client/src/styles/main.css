@@ -9122,7 +9122,7 @@ body.maintenance-locked #app {
 /* Set completion */
 .analytics-progress-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) auto;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) 14rem;
   align-items: center;
   gap: 0.75rem;
   padding: 0.3rem 0;
@@ -9153,6 +9153,7 @@ body.maintenance-locked #app {
   font-variant-numeric: tabular-nums;
   font-size: 0.8rem;
   white-space: nowrap;
+  text-align: right;
 }
 
 .analytics-progress-num b { color: var(--text); margin-left: 0.3rem; }
