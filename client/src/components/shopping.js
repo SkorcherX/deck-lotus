@@ -39,7 +39,9 @@ const FLOW_KEY = 'deckLotus.shopping.flow';
 const STEPS = ['start', 'list', 'buy'];
 const VENUES = ['compare', 'local', 'manapool', 'tcgplayer', 'bulk'];
 let flow = {
-  source: null,          // 'decks' | 'list'
+  source: null,          // 'decks' | 'list' | 'wishlist'
+  wishlistId: null,      // wishlist only: which one is being priced
+  wishlistName: '',
   includeWanted: true,   // decks only: add the wanted list to the decks' needs
   deckIds: [],           // remembered deck selection
   listView: 'art',       // 'art' | 'compact' | 'sets'
@@ -82,6 +84,16 @@ function activeDeckIds() {
 
 function wantedIncluded() {
   return flow.source !== 'decks' || flow.includeWanted;
+}
+
+/** What a wanted row is called: the wanted list, or the wishlist being priced. */
+function wantedLabel() {
+  return flow.source === 'wishlist' ? `On wishlist: ${flow.wishlistName || ''}` : 'On your wanted list';
+}
+
+/** Pricing a wishlist: its cards stand in for the wanted list. */
+function activeWishlistId() {
+  return flow.source === 'wishlist' ? flow.wishlistId : null;
 }
 let bulkData = null;
 
@@ -140,6 +152,15 @@ export function setupShopping() {
   window.addEventListener('page:shopping', (e) => loadShoppingData(e.detail?.step, { fromHistory: !!e.detail?.fromHistory }));
   // From a deck's "Shop for missing cards": the deck ids arrive before the page.
   window.addEventListener('shopping:for-decks', (e) => { pendingDecks = e.detail?.deckIds || null; });
+  // From the Wishlists page's "Price this list": straight to where to buy.
+  window.addEventListener('shopping:price-wishlist', (e) => {
+    flow.source = 'wishlist';
+    flow.wishlistId = e.detail?.id ?? null;
+    flow.wishlistName = e.detail?.name || 'Wishlist';
+    saveFlow();
+    loaded = false;
+    goToStep(e.detail?.step === 'list' ? 'list' : 'buy');
+  });
   // From another page's "View list" (the EDHREC toast): straight to step 2.
   window.addEventListener('shopping:open-list', () => {
     flow.source = 'list';
@@ -482,7 +503,10 @@ async function addWantedBulk() {
 /** Change or remove one wanted row from the list rendered below. */
 async function updateWanted(itemId, quantity) {
   try {
-    if (quantity <= 0) {
+    // A priced wishlist's rows are wishlist items, not wanted rows.
+    if (activeWishlistId() != null) {
+      await api.updateWishlistItem(itemId, { quantity });
+    } else if (quantity <= 0) {
       await api.removeWantedCard(itemId);
     } else {
       await api.setWantedQuantity(itemId, quantity);
@@ -700,8 +724,9 @@ async function fetchList() {
   shoppingData = await api.getShoppingList(activeDeckIds(), {
     includeContested: filters.includeContested,
     includeWanted: wantedIncluded(),
+    wishlistId: activeWishlistId(),
   });
-  if (shoppingData?.totalWanted != null && flow.source !== 'decks') wantedTotal = shoppingData.totalWanted;
+  if (shoppingData?.totalWanted != null && flow.source === 'list') wantedTotal = shoppingData.totalWanted;
 }
 
 // Size of the wanted list on its own, for the deck step's "also include" line.
@@ -976,7 +1001,7 @@ function renderFilters() {
 async function refreshBulkData() {
   try {
     showLoading();
-    bulkData = await api.getBulkBinList(activeDeckIds(), { ...bulkOptions, includeWanted: wantedIncluded() });
+    bulkData = await api.getBulkBinList(activeDeckIds(), { ...bulkOptions, includeWanted: wantedIncluded(), wishlistId: activeWishlistId() });
     // The server answers with the stored threshold on the first call, when the
     // page has none yet. Adopting it here keeps the box showing what the list
     // was actually built with.
@@ -1203,7 +1228,7 @@ function bulkRow(card) {
   const wantedBy = card.decks.map((d) => d.deckName).filter(Boolean);
   const decks = wantedBy.length
     ? `${card.contested ? 'For ' : ''}${wantedBy.join(', ')}`
-    : card.wanted ? 'On your wanted list' : '';
+    : card.wanted ? wantedLabel() : '';
 
   const found = isFound(card.cardId);
 
@@ -1347,7 +1372,8 @@ function renderWantedSummary() {
   }
 
   clear?.classList.toggle('hidden', total === 0);
-  document.getElementById('shop-list-clear')?.classList.toggle('hidden', total === 0);
+  // Clearing a priced wishlist is done on the Wishlists page, not here.
+  document.getElementById('shop-list-clear')?.classList.toggle('hidden', total === 0 || flow.source === 'wishlist');
 }
 
 function applyFiltersToData(data) {
@@ -1488,7 +1514,7 @@ function renderShoppingList() {
   const total = filteredData.totalPrice || 0;
   const source = flow.source === 'decks'
     ? `${selectedDeckIds.size} deck${selectedDeckIds.size === 1 ? '' : 's'}${wantedIncluded() && shoppingData.totalWanted ? ' + your list' : ''}`
-    : 'Your list';
+    : flow.source === 'wishlist' ? `Wishlist: ${flow.wishlistName || ''}` : 'Your list';
   stats.innerHTML = `
     <div class="shopping-stat">
       <i class="ph ph-cards"></i>
@@ -1581,7 +1607,7 @@ function renderArtGrid(cards) {
         const cardKey = `${card.printingId}`;
         const why = card.decks.length
           ? card.decks.map((d) => d.deckName).join(', ')
-          : card.wanted ? 'On your list' : '';
+          : card.wanted ? wantedLabel() : '';
         return `
           <div class="shop-art-card" data-card-key="${cardKey}">
             <div class="shop-art-image">
@@ -1644,7 +1670,7 @@ function renderSetCards(cards, { compact = false } = {}) {
                 ${isHighPriority ? `<span class="compact-priority-badge" title="Format staple!"><i class="ph ph-star-fill"></i></span>` : ''}
               </div>
               <div class="compact-card-details">
-                <span class="compact-card-decks">${deckDetails || (card.wanted ? 'On your wanted list' : '')}</span>
+                <span class="compact-card-decks">${deckDetails || (card.wanted ? wantedLabel() : '')}</span>
                 <div class="compact-card-actions">
                   ${zoomButton(card.imageUrl, card.name, { className: 'inline-glass' })}
                   <button class="btn-icon found-btn" data-card-key="${cardKey}" data-card-id="${card.cardId}" title="Found it!">

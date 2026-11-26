@@ -505,13 +505,14 @@ class ApiClient {
   }
 
   // Shopping methods
-  async getBulkBinList(deckIds, { threshold, commonsOnly, includeContested, includeWanted } = {}) {
+  async getBulkBinList(deckIds, { threshold, commonsOnly, includeContested, includeWanted, wishlistId } = {}) {
     const params = new URLSearchParams();
     if (deckIds && deckIds.length) params.set('deckIds', deckIds.join(','));
     if (threshold != null) params.set('threshold', String(threshold));
     if (commonsOnly === false) params.set('commonsOnly', 'false');
     if (includeContested === false) params.set('includeContested', 'false');
     if (includeWanted === false) params.set('includeWanted', 'false');
+    if (wishlistId != null) params.set('wishlistId', String(wishlistId));
 
     const query = params.toString();
     return this.request(`/shopping/bulk${query ? `?${query}` : ''}`);
@@ -527,8 +528,9 @@ class ApiClient {
   // `includeContested` widens the list to copies you own but have committed to
   // a deck you did not select. They need no purchase, so they are off unless
   // the page asks — see the note on GET /api/shopping.
-  async getShoppingList(deckIds, { includeContested = false, includeWanted = true } = {}) {
+  async getShoppingList(deckIds, { includeContested = false, includeWanted = true, wishlistId = null } = {}) {
     const params = new URLSearchParams();
+    if (wishlistId != null) params.append('wishlistId', String(wishlistId));
     if (deckIds && deckIds.length > 0) {
       params.append('deckIds', deckIds.join(','));
     }
@@ -536,6 +538,18 @@ class ApiClient {
     if (!includeWanted) params.append('includeWanted', 'false');
     return this.request(`/shopping?${params}`);
   }
+
+  // Wishlists: cards not yet a decision to buy (migration 055).
+  async getWishlists() { return this.request('/wishlists'); }
+  async getWishlist(id) { return this.request(`/wishlists/${id}`); }
+  async createWishlist(body) { return this.request('/wishlists', { method: 'POST', body: JSON.stringify(body) }); }
+  async updateWishlist(id, body) { return this.request(`/wishlists/${id}`, { method: 'PUT', body: JSON.stringify(body) }); }
+  async deleteWishlist(id) { return this.request(`/wishlists/${id}`, { method: 'DELETE' }); }
+  async addWishlistItem(id, body) { return this.request(`/wishlists/${id}/items`, { method: 'POST', body: JSON.stringify(body) }); }
+  async addWishlistItemsBulk(id, text) { return this.request(`/wishlists/${id}/items/bulk`, { method: 'POST', body: JSON.stringify({ text }) }); }
+  async updateWishlistItem(itemId, body) { return this.request(`/wishlists/items/${itemId}`, { method: 'PUT', body: JSON.stringify(body) }); }
+  async removeWishlistItem(itemId) { return this.request(`/wishlists/items/${itemId}`, { method: 'DELETE' }); }
+  async moveWishlistToWanted(id, body) { return this.request(`/wishlists/${id}/move-to-wanted`, { method: 'POST', body: JSON.stringify(body) }); }
 
   // The wanted list: cards being shopped for that no deck asked for.
   async addWantedCard(body) {

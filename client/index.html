@@ -186,6 +186,10 @@
                                     <i class="ph ph-shopping-cart nav-icon"></i>
                                     <span>Shopping</span>
                                 </a>
+                                <a href="#" data-page="wishlists" class="nav-menu-item" role="menuitem">
+                                    <i class="ph ph-heart nav-icon"></i>
+                                    <span>Wishlists</span>
+                                </a>
                                 <a href="#" data-page="price-monitoring" class="nav-menu-item" role="menuitem">
                                     <i class="ph ph-bell-ringing nav-icon"></i>
                                     <span>Price Watch</span>
@@ -1209,6 +1213,23 @@
                     <button id="next-page" class="btn btn-secondary" disabled>
                         Next
                     </button>
+                </div>
+            </div>
+
+            <!-- Wishlists: cards not yet a decision to buy -->
+            <div id="wishlists-page" class="page hidden">
+                <div class="page-header">
+                    <h2>Wishlists</h2>
+                </div>
+                <div class="wishlist-layout">
+                    <aside class="wishlist-sidebar">
+                        <form id="wishlist-new" class="wishlist-new" autocomplete="off">
+                            <input type="text" maxlength="80" placeholder="New wishlist name" aria-label="New wishlist name" />
+                            <button type="submit" class="btn btn-sm btn-primary"><i class="ph ph-plus"></i></button>
+                        </form>
+                        <div id="wishlist-lists" class="wishlist-lists"></div>
+                    </aside>
+                    <section id="wishlist-detail" class="wishlist-detail"></section>
                 </div>
             </div>
 

@@ -163,7 +163,14 @@ const IS_BASIC_LAND = isBasicLandSql('c');
  * counted quantities, owning a single copy removed the card outright — which
  * hid exactly the partial playsets the page exists to fill.
  */
-export function getShoppingList(userId, deckIds, { includeContested = false, includeWanted = true } = {}) {
+export function getShoppingList(userId, deckIds, { includeContested = false, includeWanted = true, wishlistId = null } = {}) {
+  // Pricing a wishlist: its cards stand in for the wanted half, and no decks
+  // are mixed in. A wishlist is not a need, so this is the only path where
+  // its rows reach a shopping list at all — see migration 055.
+  if (wishlistId != null) {
+    return groupIntoSets(wishlistCardsAsWanted(userId, wishlistId), 0);
+  }
+
   // `includeWanted` lets "cards my decks are missing" leave the hand-built
   // wanted list out. It defaults on, which is what every older caller meant.
   const wanted = includeWanted ? wantedCards(userId) : [];
@@ -282,6 +289,35 @@ function wantedCards(userId) {
     WHERE sli.user_id = ?
     ORDER BY s.name, p.collector_number, c.name
   `, [userId]);
+}
+
+/**
+ * One wishlist's cards, shaped exactly like wanted rows so groupIntoSets and
+ * every step-3 venue read them unchanged. `wanted_id` is the wishlist item id
+ * here; the page knows it is showing a wishlist and edits through
+ * /api/wishlists instead. Scoped through the owning wishlist's user_id, so a
+ * guessed id from somebody else's list comes back empty.
+ */
+function wishlistCardsAsWanted(userId, wishlistId) {
+  return db.all(`
+    SELECT
+      ${CARD_COLUMNS},
+      wi.id as wanted_id,
+      wi.quantity as wanted_quantity,
+      wi.is_foil as wanted_is_foil,
+      wi.note as wanted_note,
+      wi.created_at as wanted_at,
+      (oc.id IS NOT NULL) as already_owned,
+      ${PRICE_FOR('wi.is_foil = 1')} as price
+    FROM wishlist_items wi
+    JOIN wishlists w ON w.id = wi.wishlist_id
+    JOIN printings p ON wi.printing_id = p.id
+    JOIN cards c ON p.card_id = c.id
+    LEFT JOIN sets s ON p.set_code = s.code
+    LEFT JOIN owned_cards oc ON oc.user_id = w.user_id AND oc.card_id = c.id
+    WHERE w.id = ? AND w.user_id = ?
+    ORDER BY s.name, p.collector_number, c.name
+  `, [wishlistId, userId]);
 }
 
 // ---------------------------------------------------------------------------
@@ -650,7 +686,7 @@ function decksHoldingCards(userId, cardIds, excludeDeckIds) {
 export function getBulkBinList(userId, deckIds, options = {}) {
   const threshold = options.threshold != null ? Number(options.threshold) : getBulkThreshold(userId);
 
-  const shopping = getShoppingList(userId, deckIds, { includeContested: true, includeWanted: options.includeWanted !== false });
+  const shopping = getShoppingList(userId, deckIds, { includeContested: true, includeWanted: options.includeWanted !== false, wishlistId: options.wishlistId ?? null });
   const entries = flattenShoppingSets(shopping.sets);
   const cheapest = cheapestPrintingsFor(entries.map((e) => e.cardId));
 

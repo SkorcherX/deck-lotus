@@ -19,6 +19,7 @@ import { setupTradeShop } from './components/tradeShop.js';
 import { setupLoans, refreshLoanBadge } from './components/loans.js';
 import { setupSealed } from './components/sealed.js';
 import { setupEdhrec } from './components/edhrec.js';
+import { setupWishlists } from './components/wishlists.js';
 import { setupNavMenu, setActiveNav } from './components/navMenu.js';
 import { setupUserMenu } from './components/userMenu.js';
 import { showLoading, hideLoading } from './utils/ui.js';
@@ -226,6 +227,9 @@ class App {
       case 'edhrec':
         window.dispatchEvent(new CustomEvent('page:edhrec'));
         break;
+      case 'wishlists':
+        window.dispatchEvent(new CustomEvent('page:wishlists'));
+        break;
       case 'price-monitoring':
         window.dispatchEvent(new CustomEvent('page:price-monitoring'));
         break;
@@ -342,6 +346,7 @@ class App {
     setupLoans();
     setupSealed();
     setupEdhrec();
+    setupWishlists();
     setupSharedDeck();
     setupCollectionShare();
   }
