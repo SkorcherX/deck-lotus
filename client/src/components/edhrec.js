@@ -19,11 +19,26 @@ import { TYPES, typeOf } from '../../../src/shared/pullLayout.js';
  */
 
 let state = {
-  data: null, query: '', filter: 'all', category: 'all',
+  data: null, query: '', filter: 'all', category: 'all', rarity: 'all',
   sort: 'inclusion', desc: true, grouped: true, picked: new Set(),
 };
 
 const RARITY_RANK = { common: 1, uncommon: 2, rare: 3, mythic: 4, special: 5 };
+
+// Highest rarity to show. A card's rarity here is the lowest it has ever been
+// printed at, which is what Pauper legality turns on, so "Commons only" is a
+// Pauper EDH filter. Kept across lookups: a Pauper search stays Pauper.
+const RARITY_LIMITS = {
+  all: 'Any rarity',
+  common: 'Commons only',
+  uncommon: 'Uncommon or lower',
+  rare: 'Rare or lower',
+};
+
+function withinRarity(c, limit) {
+  if (limit === 'all') return true;
+  return (RARITY_RANK[c.rarity] ?? 99) <= RARITY_RANK[limit];
+}
 
 // Each sort's natural first direction: the most-played, most synergistic,
 // rarest and dearest first; mana value and name low to high.
@@ -62,12 +77,12 @@ const FILTERS = {
 };
 
 function visibleCards() {
-  const { data, filter, category, sort, desc } = state;
+  const { data, filter, category, rarity, sort, desc } = state;
   if (!data) return [];
   const inCategory = category === 'all'
     ? null
     : new Set(data.categories.find((c) => c.tag === category)?.names || []);
-  const rows = data.cards.filter((c) => FILTERS[filter](c) && (!inCategory || inCategory.has(c.name)));
+  const rows = data.cards.filter((c) => FILTERS[filter](c) && withinRarity(c, rarity) && (!inCategory || inCategory.has(c.name)));
   const value = (SORTS[sort] || SORTS.inclusion).value;
   const dir = desc ? -1 : 1;
   // Ties fall back to inclusion, then name, so equal mana values still read
@@ -183,6 +198,9 @@ function render() {
       <select data-control="category">
         <option value="all">All categories</option>
         ${data.categories.map((c) => `<option value="${escapeHtml(c.tag)}" ${state.category === c.tag ? 'selected' : ''}>${escapeHtml(c.header)} (${c.names.length})</option>`).join('')}
+      </select>
+      <select data-control="rarity" aria-label="Rarity">
+        ${Object.entries(RARITY_LIMITS).map(([k, v]) => `<option value="${k}" ${state.rarity === k ? 'selected' : ''}>${v}</option>`).join('')}
       </select>
       <select data-control="sort" aria-label="Sort by">
         ${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${state.sort === k ? 'selected' : ''}>Sort: ${v.label}</option>`).join('')}
