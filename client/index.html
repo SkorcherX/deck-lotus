@@ -2916,6 +2916,7 @@
                 <p id="analytics-status" class="analytics-status hidden"></p>
 
                 <div id="analytics-kpis" class="analytics-kpis"></div>
+                <p id="analytics-price-sources" class="analytics-note"></p>
 
                 <div class="analytics-grid">
                     <section class="analytics-panel analytics-wide">
@@ -2943,6 +2944,7 @@
                     <section class="analytics-panel">
                         <h4>Collection value over time</h4>
                         <div class="analytics-chart" style="height: 240px;"><canvas id="analytics-value"></canvas></div>
+                        <p id="analytics-value-note" class="analytics-note hidden">Cards with no Near Mint copy on Mana Pool stay at their TCGplayer price in the Mana Pool line.</p>
                         <p id="analytics-value-empty" class="analytics-empty hidden">
                             Value is recorded once a day, after the nightly price refresh. The chart appears after two days of history.
                         </p>
@@ -2971,6 +2973,12 @@
                         </div>
                         <p id="analytics-movers-note" class="analytics-note"></p>
                         <div id="analytics-movers" class="analytics-movers"></div>
+                    </section>
+
+                    <section class="analytics-panel analytics-wide">
+                        <h4>Price check</h4>
+                        <p id="analytics-price-check-note" class="analytics-note"></p>
+                        <div id="analytics-price-check" class="analytics-table-wrap"></div>
                     </section>
 
                     <section class="analytics-panel">

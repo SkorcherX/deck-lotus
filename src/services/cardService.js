@@ -194,7 +194,13 @@ export function getCardById(cardId) {
     `SELECT p.*,
             s.name as set_name,
             (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'tcgplayer' AND price_type = 'normal' LIMIT 1) as price_normal,
-            (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'tcgplayer' AND price_type = 'foil' LIMIT 1) as price_foil
+            (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'tcgplayer' AND price_type = 'foil' LIMIT 1) as price_foil,
+            (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'manapool' AND price_type = 'nm_normal') as mp_nm_normal,
+            (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'manapool' AND price_type = 'nm_foil') as mp_nm_foil,
+            (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'manapool' AND price_type = 'market_normal') as mp_market_normal,
+            (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'manapool' AND price_type = 'market_foil') as mp_market_foil,
+            (SELECT MAX(updated_at) FROM prices WHERE printing_uuid = p.uuid AND provider = 'tcgplayer') as price_updated_at,
+            (SELECT MAX(updated_at) FROM prices WHERE printing_uuid = p.uuid AND provider = 'manapool') as mp_updated_at
      FROM printings p
      LEFT JOIN sets s ON p.set_code = s.code
      WHERE p.card_id = ?

@@ -241,7 +241,8 @@ export function createBackup(userId = null) {
   // Daily collection value history. Holds no printing or card id, so it
   // travels as-is.
   backup.data.collection_value_snapshots = db.prepare(`
-    SELECT id, user_id, snapshot_date, total_value, total_cards, unique_cards, created_at
+    SELECT id, user_id, snapshot_date, total_value, total_cards, unique_cards,
+           manapool_value, manapool_tcg_value, created_at
     FROM collection_value_snapshots
     WHERE user_id IN (${userIdsStr})
   `).all();
@@ -936,15 +937,17 @@ export function restoreBackup(backupData, options = {}) {
 
     const insertSnapshot = db.prepare(`
       INSERT OR REPLACE INTO collection_value_snapshots (id, user_id, snapshot_date, total_value,
-                                                         total_cards, unique_cards, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+                                                         total_cards, unique_cards, manapool_value,
+                                                         manapool_tcg_value, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     restoreRows('collection_value_snapshots',
       (backupData.data.collection_value_snapshots || []).filter(mine), (row) => {
         insertSnapshot.run(
           rowId(row.id), owner(row), row.snapshot_date, row.total_value,
-          row.total_cards, row.unique_cards, row.created_at
+          row.total_cards, row.unique_cards,
+          row.manapool_value ?? null, row.manapool_tcg_value ?? null, row.created_at
         );
       }, () => 'Value snapshot');
 

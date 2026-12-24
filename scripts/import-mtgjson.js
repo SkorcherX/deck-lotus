@@ -8,6 +8,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { normalizeSealedName } from '../src/shared/sealedMatch.js';
 import { normalizeForSearch } from '../src/utils/cardNameMatch.js';
+import { retailPrices } from '../src/shared/priceCompare.js';
+import { fetchManaPoolRows, storeManaPoolPrices } from '../src/services/manaPoolPrices.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -649,57 +651,11 @@ async function importPricing(targetDb, { pruneStale = false } = {}) {
         continue;
       }
 
-      // Helper function to extract price from date-based object
-      const extractPrice = (priceObj) => {
-        if (!priceObj) return null;
-        // If it's already a number, return it (backward compatibility)
-        if (typeof priceObj === 'number') return priceObj;
-        // If it's an object with date keys, get the first/latest price
-        if (typeof priceObj === 'object') {
-          const dates = Object.keys(priceObj);
-          if (dates.length > 0) {
-            // Get the most recent date's price
-            const latestDate = dates.sort().reverse()[0];
-            return priceObj[latestDate];
-          }
-        }
-        return null;
-      };
-
-      // TCGPlayer prices
-      if (prices.paper?.tcgplayer) {
-        const tcp = prices.paper.tcgplayer;
-        if (tcp.retail) {
-          const normalPrice = extractPrice(tcp.retail.normal);
-          const foilPrice = extractPrice(tcp.retail.foil);
-          if (normalPrice || foilPrice) providersSeen.add('tcgplayer');
-          if (normalPrice) insertPrice.run(uuid, 'tcgplayer', 'normal', normalPrice);
-          if (foilPrice) insertPrice.run(uuid, 'tcgplayer', 'foil', foilPrice);
-        }
-      }
-
-      // Cardmarket prices
-      if (prices.paper?.cardmarket) {
-        const cm = prices.paper.cardmarket;
-        if (cm.retail) {
-          const normalPrice = extractPrice(cm.retail.normal);
-          const foilPrice = extractPrice(cm.retail.foil);
-          if (normalPrice || foilPrice) providersSeen.add('cardmarket');
-          if (normalPrice) insertPrice.run(uuid, 'cardmarket', 'normal', normalPrice);
-          if (foilPrice) insertPrice.run(uuid, 'cardmarket', 'foil', foilPrice);
-        }
-      }
-
-      // Card Kingdom prices
-      if (prices.paper?.cardkingdom) {
-        const ck = prices.paper.cardkingdom;
-        if (ck.retail) {
-          const normalPrice = extractPrice(ck.retail.normal);
-          const foilPrice = extractPrice(ck.retail.foil);
-          if (normalPrice || foilPrice) providersSeen.add('cardkingdom');
-          if (normalPrice) insertPrice.run(uuid, 'cardkingdom', 'normal', normalPrice);
-          if (foilPrice) insertPrice.run(uuid, 'cardkingdom', 'foil', foilPrice);
-        }
+      for (const provider of ['tcgplayer', 'cardmarket', 'cardkingdom']) {
+        const { normal, foil } = retailPrices(prices.paper?.[provider]?.retail);
+        if (normal || foil) providersSeen.add(provider);
+        if (normal) insertPrice.run(uuid, provider, 'normal', normal);
+        if (foil) insertPrice.run(uuid, provider, 'foil', foil);
       }
 
       count++;
@@ -738,6 +694,24 @@ async function importPricing(targetDb, { pruneStale = false } = {}) {
 }
 
 /**
+ * Mana Pool's prices, straight from its own feed. MTGJSON carries a Mana Pool
+ * figure too, but it is the cheapest copy in any condition, which is no check
+ * on a Near Mint market price.
+ *
+ * Never fatal: it is a second opinion, and losing it for a day is no reason
+ * to fail an import whose main prices arrived.
+ */
+async function importManaPoolPrices(targetDb) {
+  try {
+    console.log('Importing Mana Pool prices...');
+    const { stored, dropped } = storeManaPoolPrices(targetDb, await fetchManaPoolRows());
+    console.log(`✓ Imported Mana Pool prices for ${stored} printings (${dropped} old prices dropped)`);
+  } catch (error) {
+    console.error('Could not import Mana Pool prices:', error.message);
+  }
+}
+
+/**
  * Refresh prices and nothing else.
  *
  * The weekly sync rebuilds `printings` and everything hanging off it, which is
@@ -768,6 +742,7 @@ async function refreshPrices() {
     if (fs.existsSync(PRICES_PATH)) fs.unlinkSync(PRICES_PATH);
 
     await importPricing(targetDb, { pruneStale: true });
+    await importManaPoolPrices(targetDb);
   } finally {
     targetDb.close();
     if (fs.existsSync(PRICES_PATH)) fs.unlinkSync(PRICES_PATH);
@@ -1029,6 +1004,7 @@ async function main() {
 
     // Import pricing data
     await importPricing(targetDb);
+    await importManaPoolPrices(targetDb);
 
     // STEP 4: Restore user deck data if we backed it up
     if (targetDb._deckCardsBackup && targetDb._deckCardsBackup.length > 0) {

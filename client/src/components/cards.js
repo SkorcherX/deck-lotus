@@ -3,6 +3,8 @@ import { pickWishlist } from '../utils/wishlistPicker.js';
 import { CONDITIONS, conditionLabel } from '../../../src/shared/conditions.js';
 import { showLoading, hideLoading, formatMana, formatOracleText, debounce, showModal, hideModal, showToast } from '../utils/ui.js';
 import { toggleOwnership, ownershipToggleAttrs, paintOwnershipToggle } from '../utils/ownershipToggle.js';
+import { comparePrices, manaPoolReference } from '../../../src/shared/priceCompare.js';
+import { formatPriceDate, isPriceDateStale } from '../utils/priceDates.js';
 import { zoomButton } from '../utils/cardZoom.js';
 
 let currentPage = 1;
@@ -984,13 +986,7 @@ export async function showCardDetail(cardId) {
           <div style="margin: 1rem 0; font-size: 1.1rem;">
             ${formatMana(card.mana_cost)}
           </div>
-          ${firstPrinting && (firstPrinting.price_normal || firstPrinting.price_foil) ? `
-            <div style="margin-bottom: 1rem; padding: 0.75rem; background: var(--bg-tertiary); border-radius: 6px;">
-              <strong>TCGPlayer Price:</strong>
-              ${firstPrinting.price_normal ? `<span style="margin-left: 0.5rem;">Normal: $${firstPrinting.price_normal.toFixed(2)}</span>` : ''}
-              ${firstPrinting.price_foil ? `<span style="margin-left: 0.5rem;">Foil: $${firstPrinting.price_foil.toFixed(2)}</span>` : ''}
-            </div>
-          ` : ''}
+          ${firstPrinting ? cardPricesHtml(firstPrinting) : ''}
           ${firstPrinting && (firstPrinting.tcgplayer_url || firstPrinting.cardmarket_url || firstPrinting.cardkingdom_url) ? `
             <div style="margin-bottom: 1rem;">
               <strong>Buy:</strong>
@@ -1115,6 +1111,9 @@ export async function showCardDetail(cardId) {
                           </div>
                           <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
                             ${op.set_name || op.set_code.toUpperCase()}${op.rarity ? ` • ${op.rarity}` : ''}
+                          </div>
+                          <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
+                            ${finishPriceHtml(card.printings.find((p) => p.id === op.printing_id), !!op.is_foil)}
                           </div>
                         </div>
                         <button class="swap-printing-btn" data-printing-id="${op.printing_id}" data-quantity="${op.quantity}" data-is-foil="${op.is_foil ? 1 : 0}" data-condition="${op.condition || ''}" style="margin-top: 0.5rem; padding: 0.25rem 0.5rem; font-size: 0.75rem; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; color: var(--text-secondary); display: flex; align-items: center; gap: 0.25rem;" onmouseenter="this.style.borderColor='var(--primary)'; this.style.color='var(--text)';" onmouseleave="this.style.borderColor='var(--border-color)'; this.style.color='var(--text-secondary)';">
@@ -2228,4 +2227,38 @@ function askRegradeCount(have, to) {
       if (e.key === 'Escape') done(null);
     });
   });
+}
+
+/** One finish of a printing on both sites: "TCGplayer $42.95 · Mana Pool NM $38.11". */
+function finishPriceHtml(printing, isFoil) {
+  if (!printing) return '';
+  const finish = isFoil ? 'foil' : 'normal';
+  const tcg = printing[`price_${finish}`];
+  const manaPool = { nm: printing[`mp_nm_${finish}`], market: printing[`mp_market_${finish}`] };
+  const ref = manaPoolReference(manaPool);
+  const cmp = comparePrices(tcg, manaPool);
+  return [
+    tcg ? `TCGplayer $${tcg.toFixed(2)}` : '',
+    ref ? `Mana Pool ${ref.basis === 'nm' ? 'NM' : 'market'} $${ref.price.toFixed(2)}` : '',
+    cmp?.disagree
+      ? `<span class="price-doubt" title="The two sites are far apart, so check before trusting either"><i class="ph ph-warning"></i> ${cmp.ratio.toFixed(1)}× apart</span>`
+      : '',
+  ].filter(Boolean).join(' · ');
+}
+
+/** The card page's price box. Names its printing: the page shows the cheapest one. */
+function cardPricesHtml(printing) {
+  const rows = [['Normal', false], ['Foil', true]]
+    .map(([label, isFoil]) => [label, finishPriceHtml(printing, isFoil)])
+    .filter(([, html]) => html);
+  if (!rows.length) return '';
+  const dates = [['TCGplayer', printing.price_updated_at], ['Mana Pool', printing.mp_updated_at]]
+    .filter(([, at]) => at)
+    .map(([site, at]) => `${site} ${formatPriceDate(at)}${isPriceDateStale(at) ? ' (out of date)' : ''}`);
+  return `
+    <div class="card-prices">
+      <strong>Prices for ${printing.set_code.toUpperCase()} #${printing.collector_number || '?'}</strong>
+      ${rows.map(([label, html]) => `<div class="card-prices-row">${label}: ${html}</div>`).join('')}
+      <div class="card-prices-meta">TCGplayer is the average of recent sales; Mana Pool NM is the cheapest Near Mint copy for sale. Updated: ${dates.join(' · ')}</div>
+    </div>`;
 }

@@ -18,7 +18,7 @@ import { OWNED_COPY_PRICE } from './inventoryService.js';
 import { isBasicLand } from './basicLands.js';
 import { LIVE_LOAN_STATUSES } from './loanHoldings.js';
 import {
-  summariseColors, summariseComposition, summariseDeckUse, fillMonths, rankMovers, round2,
+  summariseColors, summariseComposition, summariseDeckUse, fillMonths, rankMovers, summarisePriceCheck, round2,
 } from './analyticsMath.js';
 
 const LIVE_LOANS = `(${LIVE_LOAN_STATUSES.map((s) => `'${s}'`).join(',')})`;
@@ -34,6 +34,74 @@ function scopeOf(userIds) {
     throw new Error('Analytics scope must be one or more user ids');
   }
   return { in: `(${ids.map(() => '?').join(',')})`, ids };
+}
+
+// A held row and the price type it is valued at: foil copies at the foil
+// price, or normal where TCGplayer has no foil price. Both sites are then read
+// at that same type, so a foil is never compared with a non-foil. Every use
+// takes the scope's ids once.
+const heldPrices = (inScope) => `
+  WITH held AS (
+    SELECT p.uuid, c.name, p.set_code AS setCode, p.collector_number AS collectorNumber,
+           op.is_foil AS isFoil, SUM(op.quantity) AS quantity,
+           CASE WHEN op.is_foil = 1 AND EXISTS (
+                  SELECT 1 FROM prices f
+                   WHERE f.printing_uuid = p.uuid AND f.provider = 'tcgplayer' AND f.price_type = 'foil')
+                THEN 'foil' ELSE 'normal' END AS ptype
+      FROM owned_printings op
+      JOIN printings p ON p.id = op.printing_id
+      JOIN cards c ON c.id = p.card_id
+     WHERE op.user_id IN ${inScope} AND op.quantity > 0
+     GROUP BY p.id, op.is_foil
+  ), priced AS (
+    SELECT h.*,
+           (SELECT price FROM prices WHERE printing_uuid = h.uuid AND provider = 'tcgplayer' AND price_type = h.ptype) AS tcg,
+           (SELECT price FROM prices WHERE printing_uuid = h.uuid AND provider = 'manapool' AND price_type = 'nm_' || h.ptype) AS mpNm,
+           (SELECT price FROM prices WHERE printing_uuid = h.uuid AND provider = 'manapool' AND price_type = 'market_' || h.ptype) AS mpMarket
+      FROM held h
+  )`;
+
+/**
+ * The collection on both sites, counting only copies both of them price, so
+ * the two totals describe the same cards. Null when no Mana Pool prices have
+ * been stored at all — unknown is not zero.
+ */
+function getManaPoolValue(s) {
+  if (!db.get(`SELECT 1 FROM prices WHERE provider = 'manapool' LIMIT 1`)) return null;
+  const row = db.get(`${heldPrices(s.in)}
+    SELECT COALESCE(SUM(CASE WHEN tcg > 0 AND mpNm > 0 THEN quantity * mpNm END), 0) AS manapool,
+           COALESCE(SUM(CASE WHEN tcg > 0 AND mpNm > 0 THEN quantity * tcg END), 0) AS tcgplayer,
+           COALESCE(SUM(CASE WHEN tcg > 0 AND mpNm > 0 THEN quantity END), 0) AS copies,
+           COALESCE(SUM(CASE WHEN tcg > 0 AND COALESCE(mpNm, 0) <= 0 THEN quantity END), 0) AS unlisted_copies,
+           COALESCE(SUM(CASE WHEN tcg > 0 AND COALESCE(mpNm, 0) <= 0 THEN quantity * tcg END), 0) AS unlisted_value
+      FROM priced
+  `, s.ids);
+  return {
+    manaPool: round2(row.manapool),
+    tcgplayer: round2(row.tcgplayer),
+    copies: row.copies,
+    unlistedCopies: row.unlisted_copies,
+    unlistedValue: round2(row.unlisted_value),
+  };
+}
+
+/** When each site's prices for these cards were last refreshed (UTC), or null. */
+function getPriceDates(s) {
+  const row = db.get(`
+    SELECT MAX(CASE WHEN pr.provider = 'tcgplayer' THEN pr.updated_at END) AS tcgplayer,
+           MAX(CASE WHEN pr.provider = 'manapool' THEN pr.updated_at END) AS manaPool
+      FROM owned_printings op
+      JOIN printings p ON p.id = op.printing_id
+      JOIN prices pr ON pr.printing_uuid = p.uuid
+     WHERE op.user_id IN ${s.in} AND op.quantity > 0
+  `, s.ids);
+  return { tcgplayer: row.tcgplayer, manaPool: row.manaPool };
+}
+
+/** Held cards TCGplayer and Mana Pool price too far apart to trust either alone. */
+export function getPriceCheck(userIds) {
+  const s = scopeOf(userIds);
+  return summarisePriceCheck(db.all(`${heldPrices(s.in)} SELECT * FROM priced`, s.ids));
 }
 
 export function getSummary(userIds) {
@@ -64,6 +132,8 @@ export function getSummary(userIds) {
     foilCards: totals.foil_cards,
     totalValue: round2(totals.total_value),
     addedLast30Days: recent.added,
+    comparison: getManaPoolValue(s),
+    pricesAsOf: getPriceDates(s),
   };
 }
 
@@ -395,12 +465,20 @@ export function getTradesAndLoans(userIds) {
 export function getValueHistory(userIds) {
   const s = scopeOf(userIds);
   return db.all(`
-    SELECT snapshot_date AS date, SUM(total_value) AS value, SUM(total_cards) AS cards
+    SELECT snapshot_date AS date, SUM(total_value) AS value, SUM(total_cards) AS cards,
+           -- Unlisted cards stay at TCGplayer's price. Only on days everyone in
+           -- the scope has the figure, or the line would jump as people joined.
+           CASE WHEN COUNT(manapool_value) = COUNT(*)
+                THEN SUM(total_value - manapool_tcg_value + manapool_value) END AS manaPoolValue
       FROM collection_value_snapshots
      WHERE user_id IN ${s.in}
      GROUP BY snapshot_date
      ORDER BY snapshot_date
-  `, s.ids).map((r) => ({ ...r, value: round2(r.value) }));
+  `, s.ids).map((r) => ({
+    ...r,
+    value: round2(r.value),
+    manaPoolValue: r.manaPoolValue == null ? null : round2(r.manaPoolValue),
+  }));
 }
 
 /** How long price history is kept. A year of movers, plus slack for a 30-day lookback. */
@@ -457,25 +535,12 @@ export function getPriceMovers(userIds, days = 7) {
   }
 
   const rows = db.all(`
-    WITH held AS (
-      SELECT p.uuid, c.name, p.set_code AS setCode, p.collector_number AS collectorNumber,
-             op.is_foil AS isFoil, SUM(op.quantity) AS quantity,
-             CASE WHEN op.is_foil = 1 AND EXISTS (
-                    SELECT 1 FROM prices f
-                     WHERE f.printing_uuid = p.uuid AND f.provider = 'tcgplayer' AND f.price_type = 'foil')
-                  THEN 'foil' ELSE 'normal' END AS ptype
-        FROM owned_printings op
-        JOIN printings p ON p.id = op.printing_id
-        JOIN cards c ON c.id = p.card_id
-       WHERE op.user_id IN ${s.in} AND op.quantity > 0
-       GROUP BY p.id, op.is_foil
-    )
-    SELECT h.name, h.setCode, h.collectorNumber, h.isFoil, h.quantity,
+    ${heldPrices(s.in)}
+    SELECT h.name, h.setCode, h.collectorNumber, h.isFoil, h.quantity, h.mpNm, h.mpMarket,
            (SELECT ph.price FROM price_history ph
              WHERE ph.printing_uuid = h.uuid AND ph.price_type = h.ptype AND ph.snapshot_date = ?) AS then_price,
-           (SELECT pr.price FROM prices pr
-             WHERE pr.printing_uuid = h.uuid AND pr.provider = 'tcgplayer' AND pr.price_type = h.ptype) AS now_price
-      FROM held h
+           h.tcg AS now_price
+      FROM priced h
   `, [...s.ids, base.day]);
 
   return {
@@ -494,12 +559,15 @@ export function getPriceMovers(userIds, days = 7) {
 export function recordValueSnapshots() {
   const users = db.all(`SELECT id FROM users`);
   const upsert = db.prepare(`
-    INSERT INTO collection_value_snapshots (user_id, snapshot_date, total_value, total_cards, unique_cards)
-    VALUES (?, date('now'), ?, ?, ?)
+    INSERT INTO collection_value_snapshots (user_id, snapshot_date, total_value, total_cards, unique_cards,
+                                            manapool_value, manapool_tcg_value)
+    VALUES (?, date('now'), ?, ?, ?, ?, ?)
     ON CONFLICT(user_id, snapshot_date) DO UPDATE SET
       total_value = excluded.total_value,
       total_cards = excluded.total_cards,
       unique_cards = excluded.unique_cards,
+      manapool_value = excluded.manapool_value,
+      manapool_tcg_value = excluded.manapool_tcg_value,
       created_at = CURRENT_TIMESTAMP
   `);
 
@@ -507,7 +575,8 @@ export function recordValueSnapshots() {
   db.transaction(() => {
     for (const { id } of users) {
       const s = getSummary(id);
-      upsert.run(id, s.totalValue, s.totalCards, s.uniqueCards);
+      upsert.run(id, s.totalValue, s.totalCards, s.uniqueCards,
+        s.comparison?.manaPool ?? null, s.comparison?.tcgplayer ?? null);
       written++;
     }
   });

@@ -8,6 +8,8 @@
  * them instead of leaving the old palette behind.
  */
 import api from '../services/api.js';
+import { DISAGREE_RATIO } from '../../../src/shared/priceCompare.js';
+import { formatPriceDate, isPriceDateStale } from '../utils/priceDates.js';
 import { token, tokenRgba, manaColor, cmcColor } from '../utils/theme.js';
 
 const TOP_SETS = 15;
@@ -146,7 +148,7 @@ async function load() {
   try {
     const [
       summary, timeline, sets, colors, valueHistory, composition, topCards, completion, daily, deckUse, tradesLoans,
-      movers,
+      movers, priceCheck,
     ] = await Promise.all([
       api.getAnalytics('summary', scopeUserIds),
       api.getAnalytics('timeline', scopeUserIds),
@@ -160,11 +162,12 @@ async function load() {
       api.getAnalytics('deck-use', scopeUserIds),
       api.getAnalytics('trades-loans', scopeUserIds),
       api.getAnalytics(`movers?days=${view.moversDays}`, scopeUserIds),
+      api.getAnalytics('price-check', scopeUserIds),
     ]);
     if (seq !== loadSeq) return;
     data = {
       summary, timeline, sets, colors, valueHistory, composition, topCards, completion, daily, deckUse, tradesLoans,
-      movers,
+      movers, priceCheck,
     };
     status.classList.add('hidden');
     renderSummary();
@@ -176,6 +179,7 @@ async function load() {
     renderDeckUse();
     renderTradesLoans();
     renderMovers();
+    renderPriceCheck();
     renderCharts();
   } catch (error) {
     if (seq !== loadSeq) return;
@@ -263,6 +267,27 @@ function renderSummary() {
       <div class="analytics-kpi-value ${trend}">${value}${sub ? ` <small>${sub}</small>` : ''}</div>
       <div class="analytics-kpi-label">${label}</div>
     </div>`).join('');
+  renderPriceSources();
+}
+
+/** Both sites' totals over the same cards, and how fresh each one's prices are. */
+function renderPriceSources() {
+  const { comparison: c, pricesAsOf } = data.summary;
+  const parts = [];
+  if (c?.copies) {
+    parts.push(`On the ${count(c.copies)} copies both sites price: TCGplayer market <b>${money(c.tcgplayer)}</b>
+      · Mana Pool cheapest Near Mint <b>${money(c.manaPool)}</b>.`);
+    if (c.unlistedCopies) {
+      parts.push(`${count(c.unlistedCopies)} more (${money(c.unlistedValue)} at TCGplayer) have no Near Mint copy on Mana Pool.`);
+    }
+  }
+  const dates = [['TCGplayer', pricesAsOf.tcgplayer], ['Mana Pool', pricesAsOf.manaPool]]
+    .filter(([, at]) => at)
+    .map(([site, at]) => (isPriceDateStale(at)
+      ? `<span class="analytics-stale">${site} ${formatPriceDate(at)} (out of date: the daily refresh may not be running)</span>`
+      : `${site} ${formatPriceDate(at)}`));
+  if (dates.length) parts.push(`Prices as of: ${dates.join(' · ')}.`);
+  el('analytics-price-sources').innerHTML = parts.join(' ');
 }
 
 /**
@@ -376,6 +401,7 @@ function renderMovers() {
           <td>
             <span class="analytics-top-name">${escapeHtml(r.name)}</span>${r.isFoil ? ' <span class="analytics-foil">Foil</span>' : ''}
             <span class="analytics-set-code">${escapeHtml(r.setCode)} ${escapeHtml(r.collectorNumber || '')}</span>
+            ${r.doubtful ? `<span class="price-doubt" title="Mana Pool says ${money(r.manaPool)}, so this move may come from a few odd sales"><i class="ph ph-warning"></i> Mana Pool ${money(r.manaPool)}</span>` : ''}
           </td>
           <td class="num analytics-top-total">${money(r.then)} → ${money(r.now)}</td>
           <td class="num ${r.change > 0 ? 'up' : 'down'}">${r.percent == null ? '' : `${r.percent > 0 ? '+' : ''}${r.percent.toFixed(0)}%`}</td>
@@ -387,6 +413,36 @@ function renderMovers() {
   out.innerHTML = `
     <div><h5>Gainers</h5>${table(m.gainers, 'Nothing went up.')}</div>
     <div><h5>Losers</h5>${table(m.losers, 'Nothing went down.')}</div>`;
+}
+
+// ---- Price check ------------------------------------------------------------
+
+function renderPriceCheck() {
+  const { compared, flagged, rows } = data.priceCheck;
+  const note = el('analytics-price-check-note');
+  const out = el('analytics-price-check');
+  if (!compared) {
+    note.textContent = '';
+    out.innerHTML = '<p class="analytics-empty">Mana Pool prices arrive with the next nightly price refresh.</p>';
+    return;
+  }
+  note.textContent = `Cards you own where TCGplayer and Mana Pool are at least ${DISAGREE_RATIO}× and $1 apart, so neither price should be trusted alone. `
+    + `${count(flagged)} of ${count(compared)} compared${flagged > rows.length ? `; the ${rows.length} biggest gaps are shown` : ''}.`;
+  out.innerHTML = rows.length ? `
+    <table class="analytics-table analytics-top">
+      <thead><tr><th>Card</th><th class="num">TCGplayer</th><th class="num">Mana Pool</th><th class="num">Apart</th></tr></thead>
+      <tbody>${rows.map((r) => `
+        <tr>
+          <td>
+            <span class="analytics-top-name">${escapeHtml(r.name)}</span>${r.isFoil ? ' <span class="analytics-foil">Foil</span>' : ''}
+            <span class="analytics-set-code">${escapeHtml(r.setCode)} ${escapeHtml(r.collectorNumber || '')}</span>${r.quantity > 1 ? ` <small>×${r.quantity}</small>` : ''}
+          </td>
+          <td class="num">${money(r.tcgplayer)}</td>
+          <td class="num">${money(r.manaPool)}${r.basis === 'market' ? ' <small title="No Near Mint copy is listed, so this is Mana Pool\'s market price">market</small>' : ''}</td>
+          <td class="num">${r.ratio.toFixed(1)}×</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>` : '<p class="analytics-empty">The two sites agree on everything you own.</p>';
 }
 
 // ---- Trades & loans ---------------------------------------------------------
@@ -476,23 +532,35 @@ function renderValueChart() {
   if (showEmpty('value', 'analytics-value', 'analytics-value-empty', points.length < 2)) return;
 
   const opts = baseOptions({ interaction: { mode: 'index', intersect: false } });
-  opts.plugins.legend.display = false;
+  // Only days that recorded a Mana Pool figure; earlier ones stay a gap.
+  const hasManaPool = points.some((p) => p.manaPoolValue != null);
+  el('analytics-value-note').classList.toggle('hidden', !hasManaPool);
+  opts.plugins.legend.display = hasManaPool;
   opts.scales.y.ticks.callback = (v) => money(v);
-  opts.plugins.tooltip.callbacks = { label: (ctx) => money(ctx.parsed.y) };
+  opts.plugins.tooltip.callbacks = { label: (ctx) => `${ctx.dataset.label}: ${money(ctx.parsed.y)}` };
 
   draw('value', 'analytics-value', {
     type: 'line',
     data: {
       labels: points.map((p) => new Date(p.date + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })),
       datasets: [{
-        label: 'Value',
+        label: 'TCGplayer market',
         data: points.map((p) => p.value),
         borderColor: tokenRgba('--primary-rgb', 0.95),
         backgroundColor: tokenRgba('--primary-rgb', 0.12),
         pointRadius: points.length > 60 ? 0 : 3,
         tension: 0.25,
         fill: true,
-      }],
+      }, ...(hasManaPool ? [{
+        label: 'Mana Pool Near Mint',
+        data: points.map((p) => p.manaPoolValue),
+        borderColor: token('--warning'),
+        backgroundColor: token('--warning'),
+        borderDash: [5, 4],
+        pointRadius: points.length > 60 ? 0 : 3,
+        tension: 0.25,
+        fill: false,
+      }] : [])],
     },
     options: opts,
   });

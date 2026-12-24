@@ -1,8 +1,10 @@
 /**
- * Shaping for the analytics page, kept free of imports for the same reason as
+ * Shaping for the analytics page, importing only other pure modules for the same reason as
  * shoppingMerge.js: it can be tested where the SQLite driver will not build.
  * The SQL in analyticsService.js groups; this decides what the groups mean.
  */
+
+import { comparePrices, manaPoolReference } from '../shared/priceCompare.js';
 
 /** Color buckets, in the order the chart draws them. */
 export const COLOR_CATEGORIES = [
@@ -241,6 +243,9 @@ export function rankMovers(rows, { limit = 10, minChange = 0.05 } = {}) {
       change: round2(r.now - r.then),
       percent: r.then > 0 ? round2(((r.now - r.then) / r.then) * 100) : null,
       totalChange: round2((r.now - r.then) * r.quantity),
+      // The other site does not back today's price: the move may be one odd sale.
+      doubtful: !!comparePrices(r.now, { nm: r.mpNm, market: r.mpMarket })?.disagree,
+      manaPool: round2OrNull(manaPoolReference({ nm: r.mpNm, market: r.mpMarket })?.price),
     }));
 
   return {
@@ -248,4 +253,36 @@ export function rankMovers(rows, { limit = 10, minChange = 0.05 } = {}) {
     losers: moves.filter((m) => m.totalChange < 0).sort((a, b) => a.totalChange - b.totalChange).slice(0, limit),
     netChange: round2(moves.reduce((s, m) => s + m.totalChange, 0)),
   };
+}
+
+const round2OrNull = (n) => (n == null ? null : round2(n));
+
+/**
+ * Held cards the two sites price differently enough to look at. Rows:
+ * { name, setCode, collectorNumber, isFoil, quantity, tcg, mpNm, mpMarket }.
+ * Ranked by what the gap is worth across the copies held.
+ */
+export function summarisePriceCheck(rows, { limit = 50 } = {}) {
+  let compared = 0;
+  const flagged = [];
+  for (const r of rows) {
+    const cmp = comparePrices(r.tcg, { nm: r.mpNm, market: r.mpMarket });
+    if (!cmp) continue;
+    compared++;
+    if (!cmp.disagree) continue;
+    flagged.push({
+      name: r.name,
+      setCode: r.setCode,
+      collectorNumber: r.collectorNumber,
+      isFoil: !!r.isFoil,
+      quantity: r.quantity,
+      tcgplayer: round2(r.tcg),
+      manaPool: round2(cmp.price),
+      basis: cmp.basis,
+      ratio: round2(cmp.ratio),
+      totalGap: round2(cmp.gap * r.quantity),
+    });
+  }
+  flagged.sort((a, b) => Math.abs(b.totalGap) - Math.abs(a.totalGap));
+  return { compared, flagged: flagged.length, rows: flagged.slice(0, limit) };
 }

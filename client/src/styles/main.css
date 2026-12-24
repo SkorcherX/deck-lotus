@@ -9119,6 +9119,22 @@ body.maintenance-locked #app {
   color: var(--warning);
 }
 
+.analytics-stale,
+.price-doubt { color: var(--warning); }
+
+.price-doubt { font-size: 0.75rem; white-space: nowrap; }
+
+/* Card page: one line per finish, both sites side by side. */
+.card-prices {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+}
+
+.card-prices-row { margin-top: 0.35rem; }
+.card-prices-meta { margin-top: 0.35rem; font-size: 0.75rem; color: var(--text-muted); }
+
 /* Set completion */
 .analytics-progress-row {
   display: grid;

@@ -676,3 +676,17 @@ taken on GitHub — only do it when explicitly asked.
   carries both tables, items re-pointed through `wishlistIdMap` on a scoped
   restore. Hearts on Browse Cards and EDHREC go through
   `client/src/utils/wishlistPicker.js`.
+- Mana Pool prices sit beside MTGJSON's in `prices` as a second opinion
+  (`src/services/manaPoolPrices.js`), refreshed after them by both the daily
+  price run and the weekly import; a failed feed is logged, never fatal. Their
+  types are `nm_*`, `lp_*` and `market_*` (`normal`/`foil`), **never a bare
+  `normal` or `foil`**, so a query that forgets its provider cannot pick one
+  up. Still name the provider: `prices` also holds Cardmarket's euros, which
+  deck totals once added as dollars. TCGplayer market stays the headline value
+  everywhere; the comparison rule (`src/shared/priceCompare.js`) uses Mana
+  Pool's cheapest Near Mint, its market figure only when no NM is listed, and
+  flags 1.5x *and* $1 apart. MTGJSON's own `manapool` price is ignored: it is
+  the cheapest copy in any condition. Etched prices fill `foil` only where
+  there is no foil price. `collection_value_snapshots.manapool_value` and
+  `manapool_tcg_value` (migration 056) cover only copies both sites price;
+  the chart adds the rest at TCGplayer, and NULL means not recorded, not 0.

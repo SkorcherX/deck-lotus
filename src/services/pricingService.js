@@ -28,20 +28,19 @@ export function getPrintingPrices(uuid) {
  * Get deck total price
  */
 export function getDeckPrice(deckId) {
-  // Prefer tcgplayer prices (sourced from MTGJSON weekly sync), honouring the
-  // finish the deck lists. A foil copy falls back to the normal price where no
-  // foil price has been synced, rather than counting as free.
+  // TCGplayer first, honouring the finish the deck lists, then the other
+  // dollar sources, then the same again at the normal price: a foil with no
+  // foil price anywhere is worth something, not nothing. Every source is named
+  // because `prices` also holds Cardmarket's, which are in euros.
+  const priceOf = (provider, type) => `(SELECT price FROM prices
+      WHERE printing_uuid = p.uuid AND provider = '${provider}' AND price_type = ${type} LIMIT 1)`;
   const priceSubquery = `COALESCE(
-    (SELECT price FROM prices
-      WHERE printing_uuid = p.uuid AND provider = 'tcgplayer'
-        AND price_type = CASE WHEN dc.is_foil = 1 THEN 'foil' ELSE 'normal' END
-      LIMIT 1),
-    (SELECT price FROM prices
-      WHERE printing_uuid = p.uuid
-        AND price_type = CASE WHEN dc.is_foil = 1 THEN 'foil' ELSE 'normal' END
-      LIMIT 1),
-    (SELECT price FROM prices WHERE printing_uuid = p.uuid AND provider = 'tcgplayer' AND price_type = 'normal' LIMIT 1),
-    (SELECT price FROM prices WHERE printing_uuid = p.uuid AND price_type = 'normal' LIMIT 1),
+    ${priceOf('tcgplayer', "CASE WHEN dc.is_foil = 1 THEN 'foil' ELSE 'normal' END")},
+    ${priceOf('manapool', "CASE WHEN dc.is_foil = 1 THEN 'nm_foil' ELSE 'nm_normal' END")},
+    ${priceOf('cardkingdom', "CASE WHEN dc.is_foil = 1 THEN 'foil' ELSE 'normal' END")},
+    ${priceOf('tcgplayer', "'normal'")},
+    ${priceOf('manapool', "'nm_normal'")},
+    ${priceOf('cardkingdom', "'normal'")},
     0
   )`;
 

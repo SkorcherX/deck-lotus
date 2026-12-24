@@ -142,8 +142,9 @@ before(async () => {
     [userId, userId, printings['Counterspell'].uuid, 'Counterspell']
   );
 
-  db.run(`INSERT INTO collection_value_snapshots (user_id, snapshot_date, total_value, total_cards, unique_cards)
-          VALUES (?,'2026-09-01',123.45,6,1)`, [userId]);
+  db.run(`INSERT INTO collection_value_snapshots (user_id, snapshot_date, total_value, total_cards, unique_cards,
+                                                  manapool_value, manapool_tcg_value)
+          VALUES (?,'2026-09-01',123.45,6,1,90.5,100.25)`, [userId]);
 
   db.run(`INSERT INTO api_keys (user_id, key_hash, name) VALUES (?,'khash','laptop')`, [userId]);
   db.run(`INSERT INTO price_watches (user_id, card_name, max_price, condition, is_active)
@@ -317,9 +318,11 @@ describe('backup and restore round trip', () => {
     wipeUserData();
     restoreBackup(backup, { overwrite: false });
 
-    const row = db.get(`SELECT snapshot_date, total_value FROM collection_value_snapshots WHERE user_id = ?`, [userId]);
+    const row = db.get(`SELECT snapshot_date, total_value, manapool_value, manapool_tcg_value FROM collection_value_snapshots WHERE user_id = ?`, [userId]);
     assert.equal(row.snapshot_date, '2026-09-01');
     assert.equal(row.total_value, 123.45);
+    assert.equal(row.manapool_value, 90.5);
+    assert.equal(row.manapool_tcg_value, 100.25);
   });
 
   test('a legacy audit row keeps the printing_id that is its only handle', () => {
