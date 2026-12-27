@@ -690,3 +690,8 @@ taken on GitHub — only do it when explicitly asked.
   there is no foil price. `collection_value_snapshots.manapool_value` and
   `manapool_tcg_value` (migration 056) cover only copies both sites price;
   the chart adds the rest at TCGplayer, and NULL means not recorded, not 0.
+- Card hover previews live in `client/src/utils/cardPreview.js` (deck builder
+  and EDHREC). Never gate hover on `maxTouchPoints` or `ontouchstart`: a
+  Windows PC with a touchscreen or pen reports touch points while used with a
+  mouse, and that check silently hid the preview there. Decide per event from
+  `pointerType` (`isHoverPointer`).

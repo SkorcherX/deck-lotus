@@ -14,6 +14,7 @@ import {
 import { setupDeckRecord, renderDeckRecordLabel } from './deckRecord.js';
 import { renderDisruptionBanner } from './trades.js';
 import { zoomButton } from '../utils/cardZoom.js';
+import { showCardPreview, hideCardPreview, isHoverPointer } from '../utils/cardPreview.js';
 import { openMimic } from './deckMimic.js';
 import { openPullList } from './deckPull.js';
 import { EXPORT_FORMATS, formatDeckExport, exportFilename } from '../utils/deckExport.js';
@@ -57,11 +58,6 @@ function boardOf(card) {
 const isMainboardCard = (c) => boardOf(c) === 'mainboard';
 const isSideboardCard = (c) => boardOf(c) === 'sideboard';
 const isMaybeboardCard = (c) => boardOf(c) === 'maybeboard';
-
-// Detect if device is touch-enabled (mobile/tablet)
-function isTouchDevice() {
-  return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || (navigator.msMaxTouchPoints > 0);
-}
 
 export function setupDeckBuilder() {
   // The any-card search is closed until asked for; see the note above it in
@@ -1342,15 +1338,15 @@ function setupCardControls() {
       }
     });
 
-    // Hover preview (only on non-touch devices), from the thumbnail alone:
+    // Hover preview (mouse or pen, not a tap), from the thumbnail alone:
     // over the whole row it opened while reading the name or reaching for
     // the quantity buttons, and covered the rows below.
     const thumb = item.querySelector('.deck-card-image, .deck-card-image-compact');
-    if (!isTouchDevice() && thumb) {
-      thumb.addEventListener('mouseenter', () => {
-        if (thumb.src) showCardPreview(thumb);
+    if (thumb) {
+      thumb.addEventListener('pointerenter', (e) => {
+        if (isHoverPointer(e)) showCardPreview(thumb.src, thumb);
       });
-      thumb.addEventListener('mouseleave', hideCardPreview);
+      thumb.addEventListener('pointerleave', hideCardPreview);
     }
   });
 
@@ -2066,52 +2062,6 @@ function downloadExport() {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 
   showToast(`Saved ${link.download}`, 'success', 2000);
-}
-
-/**
- * Show the large card image over the thumbnail being hovered, bottom edges
- * lined up, kept inside the window. It used to sit at the far edge of the screen,
- * away from the card it belonged to, which meant looking across the page to
- * see it. The preview ignores the pointer, so covering the thumbnail does not
- * end the hover that opened it.
- */
-const PREVIEW_WIDTH = 250;
-const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 680 / 488);
-const PREVIEW_MARGIN = 8;
-
-function showCardPreview(thumb) {
-  const preview = document.getElementById('card-preview');
-  const img = document.getElementById('card-preview-img');
-
-  // The thumbnail is already loaded, so it shows at once; the large image
-  // replaces it when it arrives. Setting the large one directly left the
-  // *previous* card on screen until the download finished — over the top of
-  // the card being hovered, which read as the wrong card.
-  const large = thumb.src.replace('/normal/', '/large/');
-  img.src = thumb.src;
-  img.dataset.want = large;
-  if (large !== thumb.src) {
-    const loader = new Image();
-    loader.onload = () => { if (img.dataset.want === large) img.src = large; };
-    loader.src = large;
-  }
-
-  // Grows up and to the right from the thumbnail: its bottom-left corner sits
-  // on the thumbnail's, so it covers the rows above (already read) and never
-  // the names below. Pushed back inside the window where there is no room.
-  const box = thumb.getBoundingClientRect();
-  const clamp = (value, max) => Math.min(Math.max(PREVIEW_MARGIN, value), max - PREVIEW_MARGIN);
-  const left = clamp(box.left, window.innerWidth - PREVIEW_WIDTH);
-  const top = clamp(box.bottom - PREVIEW_HEIGHT, window.innerHeight - PREVIEW_HEIGHT);
-
-  preview.style.left = `${left}px`;
-  preview.style.top = `${top}px`;
-  preview.style.right = 'auto';
-  preview.classList.remove('hidden');
-}
-
-function hideCardPreview() {
-  document.getElementById('card-preview').classList.add('hidden');
 }
 
 async function showCardModal(printingId) {
@@ -3076,19 +3026,12 @@ function renderExampleHand() {
       }
     });
 
-    // Hover preview (only on non-touch devices)
-    if (!isTouchDevice()) {
-      cardEl.addEventListener('mouseenter', (e) => {
-        const img = cardEl.querySelector('img');
-        if (img && img.src) {
-          showCardPreview(img);
-        }
-      });
-
-      cardEl.addEventListener('mouseleave', () => {
-        hideCardPreview();
-      });
-    }
+    // Hover preview (mouse or pen, not a tap)
+    cardEl.addEventListener('pointerenter', (e) => {
+      const img = cardEl.querySelector('img');
+      if (img && isHoverPointer(e)) showCardPreview(img.src, img);
+    });
+    cardEl.addEventListener('pointerleave', hideCardPreview);
   });
 }
 

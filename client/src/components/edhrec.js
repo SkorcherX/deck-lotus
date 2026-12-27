@@ -1,6 +1,7 @@
 import api from '../services/api.js';
 import { pickWishlist } from '../utils/wishlistPicker.js';
 import { showLoading, hideLoading, showToast } from '../utils/ui.js';
+import { showCardPreview, hideCardPreview, isHoverPointer } from '../utils/cardPreview.js';
 import { showCardDetail } from './cards.js';
 import { TYPES, typeOf } from '../../../src/shared/pullLayout.js';
 
@@ -152,7 +153,7 @@ function ownedCell(c) {
 }
 
 function render() {
-  hidePreview();
+  hideCardPreview();
   const el = document.getElementById('edhrec-result');
   const { data } = state;
   if (!data) {
@@ -269,51 +270,6 @@ function setSort(key, fromHeader) {
   if (fromHeader && state.sort === key) state.desc = !state.desc;
   else { state.sort = key; state.desc = SORTS[key].desc; }
   render();
-}
-
-// The hover preview shares the deck builder's #card-preview element. It sits
-// beside the name rather than over it, so the row stays readable, and it
-// ignores the pointer so it never steals the hover that opened it.
-const PREVIEW_WIDTH = 250;
-const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 680 / 488);
-const isTouch = () => ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-
-function showPreview(link) {
-  const url = link.dataset.image;
-  const preview = document.getElementById('card-preview');
-  const img = document.getElementById('card-preview-img');
-  if (!url || !preview || !img) return;
-
-  // The normal image may already be cached and shows at once; the large one
-  // replaces it when it arrives, unless the pointer has moved on by then.
-  const large = url.replace('/normal/', '/large/');
-  img.src = url;
-  img.dataset.want = large;
-  if (large !== url) {
-    const loader = new Image();
-    loader.onload = () => { if (img.dataset.want === large) img.src = large; };
-    loader.src = large;
-  }
-
-  const box = link.getBoundingClientRect();
-  const margin = 8;
-  let left = box.right + 16;
-  if (left + PREVIEW_WIDTH > window.innerWidth - margin) left = box.left - PREVIEW_WIDTH - 16;
-  left = Math.max(margin, left);
-  const top = Math.min(
-    Math.max(margin, box.top + box.height / 2 - PREVIEW_HEIGHT / 2),
-    window.innerHeight - PREVIEW_HEIGHT - margin
-  );
-  preview.style.left = `${left}px`;
-  preview.style.top = `${top}px`;
-  preview.style.right = 'auto';
-  preview.classList.remove('hidden');
-}
-
-function hidePreview() {
-  document.getElementById('card-preview')?.classList.add('hidden');
-  const img = document.getElementById('card-preview-img');
-  if (img) delete img.dataset.want;
 }
 
 async function lookup(query, refresh = false) {
@@ -696,19 +652,17 @@ export function setupEdhrec() {
     else if (action === 'clear') { state.picked.clear(); render(); }
   });
 
-  if (!isTouch()) {
-    result.addEventListener('mouseover', (e) => {
-      const link = e.target.closest('.edhrec-card');
-      if (link && !link.contains(e.relatedTarget)) showPreview(link);
-    });
-    result.addEventListener('mouseout', (e) => {
-      const link = e.target.closest('.edhrec-card');
-      if (link && !link.contains(e.relatedTarget)) hidePreview();
-    });
-  }
+  result.addEventListener('pointerover', (e) => {
+    const link = e.target.closest('.edhrec-card');
+    if (link && isHoverPointer(e) && !link.contains(e.relatedTarget)) showCardPreview(link.dataset.image, link, 'beside');
+  });
+  result.addEventListener('pointerout', (e) => {
+    const link = e.target.closest('.edhrec-card');
+    if (link && !link.contains(e.relatedTarget)) hideCardPreview();
+  });
   // A scroll or a page change would leave the preview pointing at nothing.
-  window.addEventListener('scroll', hidePreview, { passive: true });
-  window.addEventListener('page:leave', hidePreview);
+  window.addEventListener('scroll', hideCardPreview, { passive: true });
+  window.addEventListener('page:leave', hideCardPreview);
 
   result.addEventListener('change', (e) => {
     const control = e.target.dataset.control;
