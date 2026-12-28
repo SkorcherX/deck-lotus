@@ -3,6 +3,7 @@ import { pickWishlist } from '../utils/wishlistPicker.js';
 import { CONDITIONS, conditionLabel } from '../../../src/shared/conditions.js';
 import { showLoading, hideLoading, formatMana, formatOracleText, debounce, showModal, hideModal, showToast } from '../utils/ui.js';
 import { toggleOwnership, ownershipToggleAttrs, paintOwnershipToggle } from '../utils/ownershipToggle.js';
+import { commanderFormats } from '../../../src/shared/commanderFormats.js';
 import { comparePrices, manaPoolReference } from '../../../src/shared/priceCompare.js';
 import { formatPriceDate, isPriceDateStale } from '../utils/priceDates.js';
 import { zoomButton } from '../utils/cardZoom.js';
@@ -1101,6 +1102,7 @@ export async function showCardDetail(cardId) {
                 ${ownership && ownership.totalOwned > 0 ? `
                   <span style="font-size: 0.875rem; color: var(--text-secondary);">
                     Total: ${ownership.totalOwned} •
+                    ${ownership.totalLentOut > 0 ? `Lent out: ${ownership.totalLentOut} •` : ''}
                     Available: <span style="color: ${ownership.available > 0 ? 'var(--success)' : 'var(--warning)'}; font-weight: 600;">${ownership.available}</span>
                   </span>
                 ` : ''}
@@ -1201,7 +1203,7 @@ export async function showCardDetail(cardId) {
                   ${ownership.deckUsage.map(deck => `
                     <div class="deck-usage-item" data-deck-id="${deck.id}" style="padding: 0.75rem; background: var(--bg-secondary); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: all 0.2s; border: 1px solid var(--border-color);" onmouseenter="this.style.background='var(--bg-tertiary)'; this.style.borderColor='var(--primary)';" onmouseleave="this.style.background='var(--bg-secondary)'; this.style.borderColor='var(--border-color)';">
                       <div style="flex: 1;">
-                        <div style="font-weight: 500;">${deck.name}</div>
+                        <div style="font-weight: 500;">${deck.name}${deck.is_proxy ? ' <span style="font-size: 0.8rem; font-weight: 400; color: var(--text-secondary);" title="Proxy decks do not use your real cards, so they are not counted">(proxy, not counted)</span>' : ''}</div>
                         ${deck.format ? `<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">${deck.format}</div>` : ''}
                       </div>
                       <div style="font-weight: 600; color: var(--primary);">×${deck.total_quantity}</div>
@@ -1229,12 +1231,11 @@ export async function showCardDetail(cardId) {
               <strong>Loyalty:</strong> ${card.loyalty}
             </div>
           ` : ''}
-          ${card.leadership_skills ? `
+          ${commanderFormats(card.leadership_skills).length > 0 ? `
             <div style="margin-top: 2rem; padding: 1rem; background: linear-gradient(135deg, rgb(var(--badge-alt-rgb) / 0.1), rgb(var(--info-rgb) / 0.1)); border-radius: 8px; border: 1px solid rgb(var(--badge-alt-rgb) / 0.3);">
-              <h3 style="margin: 0 0 0.75rem 0; color: var(--drift-violet-heading);">⚔️ Commander Legal</h3>
+              <h3 style="margin: 0 0 0.75rem 0; color: var(--drift-violet-heading);">⚔️ Can Be Your Commander</h3>
               <div style="line-height: 1.6;">
-                This card can be your commander in: <strong>${JSON.parse(card.leadership_skills).brawl ? 'Commander, Brawl' : 'Commander'}</strong>
-                ${JSON.parse(card.leadership_skills).oathbreaker ? ', <strong>Oathbreaker</strong>' : ''}
+                In: <strong>${commanderFormats(card.leadership_skills).join(', ')}</strong>
               </div>
             </div>
           ` : ''}

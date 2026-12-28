@@ -75,3 +75,25 @@ test('a lent copy is owned but not available until it comes back', () => {
   markReturned(loan.id, owner);
   assert.equal(getOtherOwners(viewer, cardId)[0].available, 3);
 });
+
+test("the popup's own count skips proxy decks and takes off lent copies", async () => {
+  const { getCardOwnershipAndUsage } = await import('../../src/services/cardService.js');
+  const { getInventory } = await import('../../src/services/inventoryService.js');
+
+  // The owner holds 3, with 2 in the deck above.
+  db.run(`INSERT INTO decks (user_id, name, format, status, is_proxy) VALUES (?, 'Proxies', 'casual', 'ready', 1)`, [owner]);
+  db.run(
+    `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_foil, board_type)
+     VALUES ((SELECT id FROM decks WHERE name = 'Proxies'), ?, 4, 0, 0, 'mainboard')`,
+    [printingId]
+  );
+  let usage = getCardOwnershipAndUsage(owner, cardId);
+  assert.deepEqual([usage.totalOwned, usage.totalInDecks, usage.available], [3, 2, 1]);
+  assert.equal(usage.deckUsage.length, 2, 'the proxy deck is still listed');
+
+  const { loans: [loan] } = requestLoans(viewer, owner, [{ printingId, quantity: 1, isFoil: true }]);
+  approveLoan(loan.id, owner);
+  usage = getCardOwnershipAndUsage(owner, cardId);
+  assert.deepEqual([usage.totalLentOut, usage.available], [1, 0]);
+  assert.equal(getInventory(owner, {}).cards[0].available, usage.available, 'same as the Inventory page');
+});

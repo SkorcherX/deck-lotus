@@ -1,4 +1,5 @@
 import db from '../db/connection.js';
+import { getCardCollectionCounts } from './inventoryService.js';
 import {
   normalizeForSearch,
   fuzzyPlan,
@@ -1241,7 +1242,7 @@ export function addOwnedPrintingQuantity(userId, printingId, delta = 1, isFoil =
  */
 export function getCardDeckUsage(userId, cardId) {
   return db.all(
-    `SELECT DISTINCT d.id, d.name, d.format,
+    `SELECT DISTINCT d.id, d.name, d.format, d.is_proxy,
             SUM(dc.quantity) as total_quantity,
             GROUP_CONCAT(CASE WHEN COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) = 'sideboard' THEN dc.quantity ELSE 0 END) as sideboard_quantities,
             GROUP_CONCAT(CASE WHEN COALESCE(dc.board_type, CASE WHEN dc.is_sideboard = 1 THEN 'sideboard' ELSE 'mainboard' END) = 'mainboard' THEN dc.quantity ELSE 0 END) as mainboard_quantities
@@ -1249,7 +1250,7 @@ export function getCardDeckUsage(userId, cardId) {
      JOIN decks d ON dc.deck_id = d.id
      JOIN printings p ON dc.printing_id = p.id
      WHERE d.user_id = ? AND p.card_id = ?
-     GROUP BY d.id, d.name, d.format
+     GROUP BY d.id, d.name, d.format, d.is_proxy
      ORDER BY d.name ASC`,
     [userId, cardId]
   );
@@ -1265,20 +1266,20 @@ export function getCardOwnershipAndUsage(userId, cardId) {
   // Get deck usage
   const deckUsage = getCardDeckUsage(userId, cardId);
 
-  // Calculate total owned
-  const totalOwned = ownedPrintings.reduce((sum, op) => sum + op.quantity, 0);
-
-  // Calculate total in decks
-  const totalInDecks = deckUsage.reduce((sum, deck) => sum + deck.total_quantity, 0);
-
-  // Calculate available (not in decks)
-  const available = totalOwned - totalInDecks;
+  // The Inventory page's own numbers, so the two cannot disagree: proxy decks
+  // are listed in deckUsage but claim nothing, and lent copies are not here.
+  const counts = getCardCollectionCounts(userId, [cardId]).get(cardId);
+  const totalOwned = counts?.owned ?? 0;
+  const totalInDecks = counts?.inDecks ?? 0;
+  const totalLentOut = counts?.lentOut ?? 0;
+  const available = counts?.available ?? 0;
 
   return {
     ownedPrintings,
     deckUsage,
     totalOwned,
     totalInDecks,
+    totalLentOut,
     available
   };
 }
