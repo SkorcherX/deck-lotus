@@ -342,9 +342,11 @@ taken on GitHub — only do it when explicitly asked.
   lender's card — and a grey press on a borrowed card asks first.
 - The card popup's "Other Collections" (`getOtherOwners` in `loanService.js`,
   returned as `otherOwners` by `/api/cards/:id/ownership-usage`) shows who else
-  holds a card. Its `available` is owned minus lent out — what a loan or trade
-  is actually checked against — and never subtracts deck use, per the
-  partner-browse rule. It does not say who has a lent copy either.
+  holds a card. Its `available` is owned minus lent out minus in real decks,
+  like the Inventory page. That is a deliberate, owner-chosen exception to the
+  partner-browse rule, limited to the number: the response and the UI never
+  say a deck is the reason, or which deck. Loan and trade requests are still
+  checked against owned minus lent. It does not say who has a lent copy either.
 - The in-browser card scanner is gone — the Android companion app
   (`deck-lotus-android`) replaced it. The **server** half stays and is not
   dead code: the phone calls `POST /api/scan/resolve`, `/api/scan/shortfall`
@@ -540,8 +542,8 @@ taken on GitHub — only do it when explicitly asked.
   is unreachable. Ownership is counted like the Inventory page (available =
   owned − in decks − lent out) and basic lands count as had. The Collection
   column also names other owners (`otherOwners`, from `getOtherOwners`) when
-  the caller has no free copy; their count never takes off deck use, per the
-  partner-browse rule, and it does not change what goes to the shopping list.
+  the caller has no free copy; their count is `getOtherOwners`' (deck copies
+  taken off), and it does not change what goes to the shopping list.
   A badge with a copy to spare opens `client/src/utils/askOwner.js`, which
   sends the trade shop's own loan or trade request for that one printing.
   "New idea deck"

@@ -1,6 +1,6 @@
 /**
- * EDHREC's Collection column: who else holds a recommended card. Counts must
- * say what is lent out and nothing about what is in the owner's decks.
+ * EDHREC's Collection column: who else holds a recommended card. Copies lent out
+ * or in a deck are not available, and nothing says which it was.
  *
  * Run with `npm run test:integration`.
  */
@@ -64,12 +64,12 @@ before(async () => {
 
 after(() => { server.close(); closeDb(); });
 
-test('names other owners, those with a copy to spare first, without deck use', async () => {
+test('names other owners, those with a copy to spare first, deck copies taken off', async () => {
   const { cards } = await getCommanderRecommendations(users.me, 'Test Commander');
   const card = (name) => cards.find((c) => c.name === name);
 
   assert.deepEqual(card('Sol Ring').otherOwners, [
-    { userId: users.zoe, username: 'zoe', totalOwned: 2, available: 2 },
+    { userId: users.zoe, username: 'zoe', totalOwned: 2, available: 1 },
     { userId: users.lender, username: 'lender', totalOwned: 1, available: 0 },
   ]);
   assert.equal(card('Sol Ring').owned, 0);

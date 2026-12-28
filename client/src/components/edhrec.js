@@ -62,7 +62,7 @@ function collectionRank(c) {
   return othersAvailable(c) * 1000 + c.otherOwners.length;
 }
 
-/** Copies other users have that are not lent out. */
+/** Copies other users have to spare: not in a deck, not lent out. */
 const othersAvailable = (c) => c.otherOwners.reduce((sum, o) => sum + o.available, 0);
 
 const SECTION_LABELS = {
@@ -194,9 +194,9 @@ const OWNERS_SHOWN = 2;
 /** A copy to spare makes the badge a button that opens the ask dialog. */
 function ownerBadge(o, c) {
   if (o.available === 0) {
-    return `<span class="edhrec-other edhrec-other-lent" title="${escapeHtml(`${o.username} owns ${o.totalOwned}, all lent out`)}">${escapeHtml(o.username)}, lent out</span>`;
+    return `<span class="edhrec-other edhrec-other-lent" title="${escapeHtml(`${o.username} owns ${o.totalOwned}, none available`)}">${escapeHtml(o.username)}, in use</span>`;
   }
-  const title = `${o.username} owns ${o.totalOwned}, ${o.available} not lent out. It may be in one of their decks. Click to ask to borrow or trade.`;
+  const title = `${o.username} owns ${o.totalOwned}, ${o.available} available. Click to ask to borrow or trade.`;
   return `<button type="button" class="edhrec-other" data-ask-card="${c.cardId}" data-owner-id="${o.userId}" title="${escapeHtml(title)}"><i class="ph ph-arrows-left-right"></i> ${escapeHtml(o.username)} ${o.available}</button>`;
 }
 

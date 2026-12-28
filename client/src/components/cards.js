@@ -913,8 +913,8 @@ function escapeHtml(value) {
 
 /**
  * Who else holds this card, and how many copies could change hands. The
- * server's `available` is owned minus lent out and says nothing about decks —
- * see getOtherOwners — so the note tells people the owner has the last word.
+ * server's `available` leaves out copies lent out or in a deck, and never says
+ * which it was — see getOtherOwners — so neither does this.
  */
 function otherOwnersHtml(owners) {
   if (!owners || owners.length === 0) {
@@ -933,7 +933,7 @@ function otherOwnersHtml(owners) {
           <div class="card-owner-head">
             <span class="card-owner-name">${escapeHtml(owner.username)}</span>
             <span class="card-owner-count ${owner.available > 0 ? 'is-available' : 'is-unavailable'}">
-              ${owner.available > 0 ? `${owner.available} of ${owner.totalOwned} available` : `Owns ${owner.totalOwned}, all lent out`}
+              ${owner.available > 0 ? `${owner.available} of ${owner.totalOwned} available` : `Owns ${owner.totalOwned}, none available`}
             </span>
           </div>
           ${owner.printings.map((p) => `
@@ -942,12 +942,12 @@ function otherOwnersHtml(owners) {
                 ${escapeHtml(p.set_code.toUpperCase())} #${escapeHtml(p.collector_number || '?')}
                 ${p.is_foil ? '<span class="foil-badge"><i class="ph ph-sparkle"></i> Foil</span>' : ''}
               </span>
-              <span>×${p.quantity}${p.available < p.quantity ? ` (${p.quantity - p.available} lent out)` : ''}</span>
+              <span>×${p.quantity}${p.available < p.quantity ? ` (${p.available} available)` : ''}</span>
             </div>
           `).join('')}
         </div>
       `).join('')}
-      <p class="card-owners-note">Available means not lent out. Copies may be in the owner's decks, so ask before counting on one.</p>
+      <p class="card-owners-note">Available means not in a deck and not lent out.</p>
     </div>`;
 }
 

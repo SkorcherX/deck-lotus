@@ -51,29 +51,37 @@ test('lists other owners only, with conditions summed and finishes apart', () =>
   assert.deepEqual(entry.printings.map((p) => [p.is_foil, p.quantity]), [[0, 2], [1, 1]]);
 });
 
-test('a card in a deck looks no different to somebody else', () => {
-  const before = getOtherOwners(viewer, cardId);
+test('a copy in a deck is not available, and nothing says a deck is why', () => {
   db.run(`INSERT INTO decks (user_id, name, format, status) VALUES (?, 'Secret', 'casual', 'ready')`, [owner]);
   db.run(
     `INSERT INTO deck_cards (deck_id, printing_id, quantity, is_sideboard, is_foil, board_type)
      VALUES ((SELECT id FROM decks), ?, 2, 0, 0, 'mainboard')`,
     [printingId]
   );
-  assert.deepEqual(getOtherOwners(viewer, cardId), before);
+  const [entry] = getOtherOwners(viewer, cardId);
+  assert.equal(entry.totalOwned, 3);
+  assert.equal(entry.available, 1);
+  assert.deepEqual(entry.printings.map((p) => p.available), [0, 1], 'the finish the deck lists goes first');
+  assert.ok(!JSON.stringify(entry).toLowerCase().includes('deck'));
+
+  // Three in the deck and only two non-foils: the foil covers the third.
+  db.run(`UPDATE deck_cards SET quantity = 3`);
+  assert.equal(getOtherOwners(viewer, cardId)[0].available, 0);
+  db.run(`UPDATE deck_cards SET quantity = 2`);
 });
 
 test('a lent copy is owned but not available until it comes back', () => {
   const { loans: [loan] } = requestLoans(viewer, owner, [{ printingId, quantity: 1, isFoil: true }]);
-  assert.equal(getOtherOwners(viewer, cardId)[0].available, 3, 'asking changes nothing');
+  assert.equal(getOtherOwners(viewer, cardId)[0].available, 1, 'asking changes nothing');
 
   approveLoan(loan.id, owner);
   const [entry] = getOtherOwners(viewer, cardId);
   assert.equal(entry.totalOwned, 3);
-  assert.equal(entry.available, 2);
-  assert.deepEqual(entry.printings.map((p) => p.available), [2, 0]);
+  assert.equal(entry.available, 0);
+  assert.deepEqual(entry.printings.map((p) => p.available), [0, 0]);
 
   markReturned(loan.id, owner);
-  assert.equal(getOtherOwners(viewer, cardId)[0].available, 3);
+  assert.equal(getOtherOwners(viewer, cardId)[0].available, 1);
 });
 
 test("the popup's own count skips proxy decks and takes off lent copies", async () => {
@@ -87,6 +95,7 @@ test("the popup's own count skips proxy decks and takes off lent copies", async 
      VALUES ((SELECT id FROM decks WHERE name = 'Proxies'), ?, 4, 0, 0, 'mainboard')`,
     [printingId]
   );
+  assert.equal(getOtherOwners(viewer, cardId)[0].available, 1, 'a proxy deck uses nothing');
   let usage = getCardOwnershipAndUsage(owner, cardId);
   assert.deepEqual([usage.totalOwned, usage.totalInDecks, usage.available], [3, 2, 1]);
   assert.equal(usage.deckUsage.length, 2, 'the proxy deck is still listed');

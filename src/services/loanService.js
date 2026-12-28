@@ -1,6 +1,7 @@
 import db from '../db/connection.js';
 import { recordAudit, describeCounterparty, AUDIT_ACTIONS } from './auditService.js';
 import { LIVE_LOAN_STATUSES, loanNetSql } from './loanHoldings.js';
+import { isBasicLandSql } from './basicLands.js';
 
 /**
  * Lending cards between users of the same instance.
@@ -57,13 +58,14 @@ export function lentOutCopies(userId, printingUuid, isFoil) {
 }
 
 /**
- * Everyone else holding a card, and how many of their copies are in their
- * hands to trade or lend: owned minus lent out, the same count a loan request
- * and a trade are checked against.
+ * Everyone else holding a card, and how many of their copies are spare: owned
+ * minus lent out minus in their (real) decks, the Inventory page's own count.
  *
- * `available` deliberately knows nothing about decks. Taking off the copies a
- * deck uses would tell the viewer what the owner has built, which browsing a
- * partner's collection must never reveal (see browsePartnerInventory).
+ * Taking decks off is the household's choice, and a deliberate exception to
+ * the partner-browse rule: a card in a deck is not one to ask for. Only the
+ * resulting number leaves here — never that a deck is the reason, or which
+ * one — so callers must not break it down. Loan requests and trades are still
+ * checked against owned minus lent; the owner may always agree to pull a card.
  */
 export function getOtherOwners(viewerId, cardId) {
   const rows = db.all(
@@ -79,6 +81,20 @@ export function getOtherOwners(viewerId, cardId) {
     [cardId, viewerId]
   );
 
+  if (rows.length === 0) return [];
+
+  // Basic lands are free everywhere, so decks never use them up.
+  const inDecks = db.all(
+    `SELECT d.user_id, dc.printing_id, dc.is_foil, SUM(dc.quantity) AS quantity
+       FROM deck_cards dc
+       JOIN decks d ON d.id = dc.deck_id
+       JOIN printings p ON p.id = dc.printing_id
+       JOIN cards c ON c.id = p.card_id
+      WHERE p.card_id = ? AND d.user_id <> ? AND d.is_proxy = 0 AND NOT ${isBasicLandSql('c')}
+      GROUP BY d.user_id, dc.printing_id, dc.is_foil`,
+    [cardId, viewerId]
+  );
+
   const owners = new Map();
   for (const { user_id, username, uuid, ...printing } of rows) {
     if (!owners.has(user_id)) {
@@ -87,11 +103,34 @@ export function getOtherOwners(viewerId, cardId) {
     const owner = owners.get(user_id);
     const available = Math.max(0, printing.quantity - lentOutCopies(user_id, uuid, printing.is_foil));
     owner.totalOwned += printing.quantity;
-    owner.available += available;
     owner.printings.push({ ...printing, available });
   }
 
+  for (const owner of owners.values()) {
+    takeOffDeckCopies(owner.printings, inDecks.filter((d) => d.user_id === owner.userId));
+    owner.available = owner.printings.reduce((n, p) => n + p.available, 0);
+  }
+
   return [...owners.values()];
+}
+
+/**
+ * Charge deck copies to the printing and finish the deck lists, then whatever
+ * that cannot cover to the owner's other copies: a deck plays any printing.
+ */
+function takeOffDeckCopies(printings, claims) {
+  let left = 0;
+  for (const claim of claims) {
+    const exact = printings.find((p) => p.printing_id === claim.printing_id && p.is_foil === claim.is_foil);
+    const take = Math.min(claim.quantity, exact?.available || 0);
+    if (exact) exact.available -= take;
+    left += claim.quantity - take;
+  }
+  for (const printing of printings) {
+    const take = Math.min(left, printing.available);
+    printing.available -= take;
+    left -= take;
+  }
 }
 
 function assertLendable(lenderId, printing, isFoil, quantity) {

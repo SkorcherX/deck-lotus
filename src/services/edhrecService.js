@@ -19,8 +19,8 @@ import { normalizeForSearch } from '../utils/cardNameMatch.js';
  *
  * Ownership is counted the way the Inventory page counts it: owned across
  * every printing and finish, `available` = owned − in decks − lent out.
- * `otherOwners` is who else holds the card; their `available` never takes off
- * deck use (see getOtherOwners), so the two counts are not comparable.
+ * `otherOwners` is who else holds the card, `available` counted the same way
+ * (see getOtherOwners).
  */
 
 const EDHREC_BASE = process.env.EDHREC_URL || 'https://json.edhrec.com/pages/commanders';

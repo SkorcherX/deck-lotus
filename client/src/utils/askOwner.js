@@ -42,7 +42,7 @@ export async function askOwner({ cardId, cardName, ownerId = null }) {
   overlay.innerHTML = `
     <div class="modal-content modal-sm confirm-dialog edhrec-deck-picker" role="dialog" aria-modal="true" aria-labelledby="ask-owner-title">
       <h2 id="ask-owner-title">Ask for ${escapeHtml(cardName)}</h2>
-      <p>Nothing moves until the owner agrees. The copy may be in one of their decks.</p>
+      <p>Nothing moves until the owner agrees.</p>
       <div class="edhrec-deck-list" role="radiogroup" aria-label="Whose copy">
         ${copies.map((c, i) => `
           <label class="edhrec-deck-option">
