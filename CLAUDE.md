@@ -334,6 +334,11 @@ taken on GitHub — only do it when explicitly asked.
   On the lender's inventory, live loans show as `total_lent_out` / `lent_to`
   and come off `available`; `availability: 'lent_out'` filters to them.
   `browsePartnerInventory` and the collection share strip both fields.
+- The card popup's "Other Collections" (`getOtherOwners` in `loanService.js`,
+  returned as `otherOwners` by `/api/cards/:id/ownership-usage`) shows who else
+  holds a card. Its `available` is owned minus lent out — what a loan or trade
+  is actually checked against — and never subtracts deck use, per the
+  partner-browse rule. It does not say who has a lent copy either.
 - The in-browser card scanner is gone — the Android companion app
   (`deck-lotus-android`) replaced it. The **server** half stays and is not
   dead code: the phone calls `POST /api/scan/resolve`, `/api/scan/shortfall`

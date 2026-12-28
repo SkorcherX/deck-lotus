@@ -904,6 +904,52 @@ async function quickAddCard(cardId, deckId) {
   }
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+/**
+ * Who else holds this card, and how many copies could change hands. The
+ * server's `available` is owned minus lent out and says nothing about decks —
+ * see getOtherOwners — so the note tells people the owner has the last word.
+ */
+function otherOwnersHtml(owners) {
+  if (!owners || owners.length === 0) {
+    return `
+      <div class="card-owners">
+        <div class="card-owners-title">Other Collections</div>
+        <p class="card-owners-note">Nobody else owns this card.</p>
+      </div>`;
+  }
+
+  return `
+    <div class="card-owners">
+      <div class="card-owners-title">Other Collections</div>
+      ${owners.map((owner) => `
+        <div class="card-owner">
+          <div class="card-owner-head">
+            <span class="card-owner-name">${escapeHtml(owner.username)}</span>
+            <span class="card-owner-count ${owner.available > 0 ? 'is-available' : 'is-unavailable'}">
+              ${owner.available > 0 ? `${owner.available} of ${owner.totalOwned} available` : `Owns ${owner.totalOwned}, all lent out`}
+            </span>
+          </div>
+          ${owner.printings.map((p) => `
+            <div class="card-owner-printing">
+              <span title="${escapeHtml(p.set_name || p.set_code)}">
+                ${escapeHtml(p.set_code.toUpperCase())} #${escapeHtml(p.collector_number || '?')}
+                ${p.is_foil ? '<span class="foil-badge"><i class="ph ph-sparkle"></i> Foil</span>' : ''}
+              </span>
+              <span>×${p.quantity}${p.available < p.quantity ? ` (${p.quantity - p.available} lent out)` : ''}</span>
+            </div>
+          `).join('')}
+        </div>
+      `).join('')}
+      <p class="card-owners-note">Available means not lent out. Copies may be in the owner's decks, so ask before counting on one.</p>
+    </div>`;
+}
+
 export async function showCardDetail(cardId) {
   try {
     showLoading();
@@ -1164,6 +1210,8 @@ export async function showCardDetail(cardId) {
                 </div>
               </div>
             ` : ''}
+
+            ${otherOwnersHtml(ownership?.otherOwners)}
           </div>
 
           ${card.oracle_text ? `
@@ -1191,8 +1239,8 @@ export async function showCardDetail(cardId) {
             </div>
           ` : ''}
           ${card.legalities ? `
-            <div style="margin-top: 2rem;">
-              <h3>Format Legality</h3>
+            <details class="card-detail-fold">
+              <summary>Format Legality</summary>
               <div style="margin-top: 1rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.5rem;">
                 ${(() => {
                   const legalities = JSON.parse(card.legalities);
@@ -1240,11 +1288,11 @@ export async function showCardDetail(cardId) {
                     }).join('');
                 })()}
               </div>
-            </div>
+            </details>
           ` : ''}
           ${card.printings && card.printings.length > 0 ? `
-            <div style="margin-top: 2rem;">
-              <h3>Available Sets</h3>
+            <details class="card-detail-fold">
+              <summary>Available Sets (${new Set(card.printings.map((p) => p.set_code)).size})</summary>
               <div style="margin-top: 1rem; display: grid; gap: 0.5rem;">
                 ${(() => {
                   // Group printings by set to get unique sets
@@ -1275,7 +1323,7 @@ export async function showCardDetail(cardId) {
                     `).join('');
                 })()}
               </div>
-            </div>
+            </details>
           ` : ''}
           ${card.relatedCards && card.relatedCards.length > 0 ? `
             <div style="margin-top: 2rem;">

@@ -8138,6 +8138,60 @@ body.maintenance-locked #app {
 
 .deck-guidance-fold-body { margin-top: 0.75rem; }
 
+/* ---- Card popup ---- */
+
+.card-detail-fold { margin-top: 1rem; }
+
+.card-detail-fold > summary {
+  cursor: pointer;
+  font-size: 1.1rem;
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+}
+
+.card-owners { margin-top: 1.5rem; }
+
+.card-owners-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+  margin-bottom: 0.75rem;
+}
+
+.card-owner {
+  padding: 0.75rem;
+  margin-bottom: 0.5rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.card-owner-head,
+.card-owner-printing {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.card-owner-name { font-weight: 500; overflow-wrap: anywhere; }
+.card-owner-count { font-size: 0.875rem; font-weight: 600; }
+.card-owner-count.is-available { color: var(--success); }
+.card-owner-count.is-unavailable { color: var(--warning); }
+
+.card-owner-printing {
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.card-owners-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
 /* ---- Deck generator ----
    A proposal, not a deck: everything here is arguing its case, so the panel
    leans on the same tokens as the guidance panel rather than inventing a

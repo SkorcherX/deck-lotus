@@ -17,6 +17,7 @@ import {
   changeOwnedCondition,
   getCardOwnershipAndUsage,
 } from '../services/cardService.js';
+import { getOtherOwners } from '../services/loanService.js';
 import { authenticate } from '../middleware/auth.js';
 import { AUDIT_SOURCES } from '../services/auditService.js';
 import { RARITIES } from '../shared/rarities.js';
@@ -256,7 +257,8 @@ router.get('/:id/owned', authenticate, (req, res, next) => {
 
 /**
  * GET /api/cards/:id/ownership-usage
- * Get comprehensive ownership and deck usage info for a card
+ * Get comprehensive ownership and deck usage info for a card, plus who else
+ * holds it and how many copies they could trade or lend
  */
 router.get('/:id/ownership-usage', authenticate, (req, res, next) => {
   try {
@@ -264,7 +266,7 @@ router.get('/:id/ownership-usage', authenticate, (req, res, next) => {
     const userId = req.user.id;
 
     const data = getCardOwnershipAndUsage(userId, cardId);
-    res.json(data);
+    res.json({ ...data, otherOwners: getOtherOwners(userId, cardId) });
   } catch (error) {
     next(error);
   }

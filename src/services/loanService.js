@@ -56,6 +56,44 @@ export function lentOutCopies(userId, printingUuid, isFoil) {
   ).n;
 }
 
+/**
+ * Everyone else holding a card, and how many of their copies are in their
+ * hands to trade or lend: owned minus lent out, the same count a loan request
+ * and a trade are checked against.
+ *
+ * `available` deliberately knows nothing about decks. Taking off the copies a
+ * deck uses would tell the viewer what the owner has built, which browsing a
+ * partner's collection must never reveal (see browsePartnerInventory).
+ */
+export function getOtherOwners(viewerId, cardId) {
+  const rows = db.all(
+    `SELECT u.id AS user_id, u.username, p.uuid, p.set_code, p.collector_number,
+            s.name AS set_name, op.is_foil, SUM(op.quantity) AS quantity
+       FROM owned_printings op
+       JOIN printings p ON p.id = op.printing_id
+       JOIN users u ON u.id = op.user_id
+       LEFT JOIN sets s ON s.code = p.set_code
+      WHERE p.card_id = ? AND op.user_id <> ? AND op.quantity > 0
+      GROUP BY u.id, p.id, op.is_foil
+      ORDER BY u.username COLLATE NOCASE, p.set_code, p.collector_number, op.is_foil`,
+    [cardId, viewerId]
+  );
+
+  const owners = new Map();
+  for (const { user_id, username, uuid, ...printing } of rows) {
+    if (!owners.has(user_id)) {
+      owners.set(user_id, { userId: user_id, username, totalOwned: 0, available: 0, printings: [] });
+    }
+    const owner = owners.get(user_id);
+    const available = Math.max(0, printing.quantity - lentOutCopies(user_id, uuid, printing.is_foil));
+    owner.totalOwned += printing.quantity;
+    owner.available += available;
+    owner.printings.push({ ...printing, available });
+  }
+
+  return [...owners.values()];
+}
+
 function assertLendable(lenderId, printing, isFoil, quantity) {
   const free = lendableCopies(lenderId, printing.uuid, isFoil);
 
