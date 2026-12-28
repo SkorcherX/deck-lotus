@@ -536,6 +536,8 @@ taken on GitHub — only do it when explicitly asked.
   column also names other owners (`otherOwners`, from `getOtherOwners`) when
   the caller has no free copy; their count never takes off deck use, per the
   partner-browse rule, and it does not change what goes to the shopping list.
+  A badge with a copy to spare opens `client/src/utils/askOwner.js`, which
+  sends the trade shop's own loan or trade request for that one printing.
   "New idea deck"
   imports the picks with the commander on top and sets status `idea`, so it
   never contests a real deck's cards.

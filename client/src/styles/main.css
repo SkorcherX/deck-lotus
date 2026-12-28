@@ -9830,7 +9830,21 @@ body.pull-list-open { overflow: hidden; }
 .edhrec-own { color: var(--on-warning); }
 .edhrec-own-free { background: var(--success); }
 .edhrec-own-busy { background: var(--warning); }
-.edhrec-other { color: var(--drift-link-blue); border-color: currentColor; }
+.edhrec-other { color: var(--drift-link-blue); border-color: currentColor; background: transparent; font-family: inherit; line-height: inherit; }
+button.edhrec-other { cursor: pointer; }
+button.edhrec-other:hover { background: rgb(var(--info-rgb) / 0.2); }
+.edhrec-other-more { border-style: dashed; }
+.edhrec-card { color: var(--text); text-decoration-color: var(--text-secondary); text-underline-offset: 0.2em; }
+.edhrec-card:hover, .edhrec-card:focus-visible { color: var(--highlight); text-decoration-color: currentColor; }
+.ask-owner-fields { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; font-size: 0.85rem; }
+.ask-owner-fields label { display: flex; align-items: center; gap: 0.4rem; }
+.ask-owner-fields label:last-child { flex: 1 1 12rem; }
+.ask-owner-fields input {
+  padding: 0.4rem 0.5rem; background: var(--bg-tertiary); color: var(--text);
+  border: 1px solid var(--border-color); border-radius: 6px;
+}
+.ask-owner-fields input[type="number"] { width: 4.5rem; }
+.ask-owner-fields input[type="text"] { flex: 1; min-width: 0; }
 .edhrec-other-lent { color: var(--text-secondary); font-weight: 400; }
 .edhrec-missing { color: var(--text-secondary); }
 .edhrec-row-owned td:nth-child(2) { font-weight: 500; }

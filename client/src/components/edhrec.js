@@ -1,5 +1,6 @@
 import api from '../services/api.js';
 import { pickWishlist } from '../utils/wishlistPicker.js';
+import { askOwner } from '../utils/askOwner.js';
 import { showLoading, hideLoading, showToast } from '../utils/ui.js';
 import { showCardPreview, hideCardPreview, isHoverPointer } from '../utils/cardPreview.js';
 import { showCardDetail } from './cards.js';
@@ -175,11 +176,13 @@ function collectionCell(c) {
   }
 
   if (c.available === 0) {
-    c.otherOwners.slice(0, OWNERS_SHOWN).forEach((o) => badges.push(ownerBadge(o)));
+    c.otherOwners.slice(0, OWNERS_SHOWN).forEach((o) => badges.push(ownerBadge(o, c)));
     const rest = c.otherOwners.slice(OWNERS_SHOWN);
     if (rest.length) {
       const names = rest.map((o) => `${o.username}: ${o.available} of ${o.totalOwned} available`).join('\n');
-      badges.push(`<span class="edhrec-muted" title="${escapeHtml(names)}">+${rest.length} more</span>`);
+      badges.push(othersAvailable(c) > 0
+        ? `<button type="button" class="edhrec-other edhrec-other-more" data-ask-card="${c.cardId}" title="${escapeHtml(names)}">+${rest.length} more</button>`
+        : `<span class="edhrec-muted" title="${escapeHtml(names)}">+${rest.length} more</span>`);
     }
   }
 
@@ -188,12 +191,13 @@ function collectionCell(c) {
 
 const OWNERS_SHOWN = 2;
 
-function ownerBadge(o) {
+/** A copy to spare makes the badge a button that opens the ask dialog. */
+function ownerBadge(o, c) {
   if (o.available === 0) {
     return `<span class="edhrec-other edhrec-other-lent" title="${escapeHtml(`${o.username} owns ${o.totalOwned}, all lent out`)}">${escapeHtml(o.username)}, lent out</span>`;
   }
-  const title = `${o.username} owns ${o.totalOwned}, ${o.available} not lent out. It may be in one of their decks, so ask first.`;
-  return `<span class="edhrec-other" title="${escapeHtml(title)}"><i class="ph ph-arrows-left-right"></i> ${escapeHtml(o.username)} ${o.available}</span>`;
+  const title = `${o.username} owns ${o.totalOwned}, ${o.available} not lent out. It may be in one of their decks. Click to ask to borrow or trade.`;
+  return `<button type="button" class="edhrec-other" data-ask-card="${c.cardId}" data-owner-id="${o.userId}" title="${escapeHtml(title)}"><i class="ph ph-arrows-left-right"></i> ${escapeHtml(o.username)} ${o.available}</button>`;
 }
 
 function render() {
@@ -679,6 +683,14 @@ export function setupEdhrec() {
     if (card) {
       e.preventDefault();
       showCardDetail(Number(card.dataset.cardId));
+      return;
+    }
+
+    const ask = e.target.closest('[data-ask-card]');
+    if (ask) {
+      const cardId = Number(ask.dataset.askCard);
+      const cardName = state.data.cards.find((c) => c.cardId === cardId)?.name || 'this card';
+      askOwner({ cardId, cardName, ownerId: Number(ask.dataset.ownerId) || null });
       return;
     }
 

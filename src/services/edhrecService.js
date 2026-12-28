@@ -182,7 +182,7 @@ export function suggestCommanders(query, limit = 10) {
 /** Other users holding a card, those with a copy to spare first. */
 function otherOwnersOf(userId, cardId) {
   return getOtherOwners(userId, cardId)
-    .map(({ username, totalOwned, available }) => ({ username, totalOwned, available }))
+    .map(({ userId: id, username, totalOwned, available }) => ({ userId: id, username, totalOwned, available }))
     .sort((a, b) => (b.available > 0) - (a.available > 0));
 }
 

@@ -67,7 +67,7 @@ export function lentOutCopies(userId, printingUuid, isFoil) {
  */
 export function getOtherOwners(viewerId, cardId) {
   const rows = db.all(
-    `SELECT u.id AS user_id, u.username, p.uuid, p.set_code, p.collector_number,
+    `SELECT u.id AS user_id, u.username, p.id AS printing_id, p.uuid, p.set_code, p.collector_number,
             s.name AS set_name, op.is_foil, SUM(op.quantity) AS quantity
        FROM owned_printings op
        JOIN printings p ON p.id = op.printing_id

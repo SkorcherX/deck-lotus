@@ -69,8 +69,8 @@ test('names other owners, those with a copy to spare first, without deck use', a
   const card = (name) => cards.find((c) => c.name === name);
 
   assert.deepEqual(card('Sol Ring').otherOwners, [
-    { username: 'zoe', totalOwned: 2, available: 2 },
-    { username: 'lender', totalOwned: 1, available: 0 },
+    { userId: users.zoe, username: 'zoe', totalOwned: 2, available: 2 },
+    { userId: users.lender, username: 'lender', totalOwned: 1, available: 0 },
   ]);
   assert.equal(card('Sol Ring').owned, 0);
   assert.deepEqual(card('Arcane Signet').otherOwners, [], 'the caller is never listed');
