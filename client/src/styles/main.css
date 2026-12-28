@@ -9821,7 +9821,17 @@ body.pull-list-open { overflow: hidden; }
 .edhrec-table-wrap { overflow-x: auto; }
 .edhrec-table td:first-child, .edhrec-table th:first-child { width: 1.5rem; }
 .edhrec-free { color: var(--success); font-weight: 600; }
-.edhrec-busy { color: var(--warning, var(--text-secondary)); }
+/* Yours is filled, anyone else's is outlined. */
+.edhrec-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.edhrec-own, .edhrec-other {
+  padding: 0.1rem 0.45rem; border: 1px solid transparent; border-radius: 999px;
+  font-size: 0.75rem; font-weight: 600; white-space: nowrap;
+}
+.edhrec-own { color: var(--on-warning); }
+.edhrec-own-free { background: var(--success); }
+.edhrec-own-busy { background: var(--warning); }
+.edhrec-other { color: var(--drift-link-blue); border-color: currentColor; }
+.edhrec-other-lent { color: var(--text-secondary); font-weight: 400; }
 .edhrec-missing { color: var(--text-secondary); }
 .edhrec-row-owned td:nth-child(2) { font-weight: 500; }
 

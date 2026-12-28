@@ -49,9 +49,20 @@ const SORTS = {
   cmc: { label: 'Mana value', desc: false, value: (c) => c.cmc ?? 99 },
   rarity: { label: 'Rarity', desc: true, value: (c) => RARITY_RANK[c.rarity] ?? 0 },
   price: { label: 'Price', desc: true, value: (c) => c.price ?? -1 },
-  have: { label: 'Have', desc: true, value: (c) => (c.isBasic ? 1e6 : c.available * 1000 + c.owned) },
+  collection: { label: 'Collection', desc: true, value: collectionRank },
   name: { label: 'Name', desc: false, value: (c) => c.name },
 };
+
+/** Yours and free, then yours but busy, then someone else's, then nobody's. */
+function collectionRank(c) {
+  if (c.isBasic) return 4e6;
+  if (c.available > 0) return 3e6 + c.available * 1000 + c.owned;
+  if (c.owned > 0) return 2e6 + c.owned;
+  return othersAvailable(c) * 1000 + c.otherOwners.length;
+}
+
+/** Copies other users have that are not lent out. */
+const othersAvailable = (c) => c.otherOwners.reduce((sum, o) => sum + o.available, 0);
 
 const SECTION_LABELS = {
   creature: 'Creatures', planeswalker: 'Planeswalkers', battle: 'Battles', instant: 'Instants',
@@ -74,6 +85,8 @@ const FILTERS = {
   all: () => true,
   owned: (c) => c.owned > 0 || c.isBasic,
   available: (c) => c.available > 0 || c.isBasic,
+  // Nothing free of your own, but somebody else might trade or lend one.
+  elsewhere: (c) => !c.isBasic && c.available === 0 && othersAvailable(c) > 0,
   missing: (c) => c.matched && c.owned === 0 && !c.isBasic,
 };
 
@@ -137,19 +150,50 @@ function rowHtml(c) {
       <td class="edhrec-muted">${escapeHtml(c.category)}</td>
       <td class="num">${pct(c.inclusion)}</td>
       <td class="num">${signedPct(c.synergy)}</td>
-      <td class="num">${ownedCell(c)}</td>
+      <td>${collectionCell(c)}</td>
       <td class="num">${c.isBasic ? '—' : money(c.price)}</td>
     </tr>`;
 }
 
-function ownedCell(c) {
+/**
+ * Whose collection a card is in. The caller's own badge is solid, says "You"
+ * and comes first; other people's are outlined and named, and only appear when
+ * the caller has no free copy. Shape and wording carry the difference, so it
+ * does not rest on colour.
+ */
+function collectionCell(c) {
   if (!c.matched) return '<span class="edhrec-muted" title="No card by this name in the local database">not found</span>';
   if (c.isBasic) return '<span class="edhrec-free" title="Basic lands are never counted short">basic</span>';
-  if (c.owned === 0) return '<span class="edhrec-missing">0</span>';
-  const parts = [`${c.owned} owned`];
-  if (c.inDecks) parts.push(`${c.inDecks} in decks`);
-  if (c.lentOut) parts.push(`${c.lentOut} lent out`);
-  return `<span class="${c.available > 0 ? 'edhrec-free' : 'edhrec-busy'}" title="${escapeHtml(parts.join(', '))}">${c.available} / ${c.owned}</span>`;
+
+  const badges = [];
+  if (c.owned > 0) {
+    const parts = [`You own ${c.owned}`, `${c.available} free to use`];
+    if (c.inDecks) parts.push(`${c.inDecks} in decks`);
+    if (c.lentOut) parts.push(`${c.lentOut} lent out`);
+    const free = c.available > 0;
+    badges.push(`<span class="edhrec-own ${free ? 'edhrec-own-free' : 'edhrec-own-busy'}" title="${escapeHtml(parts.join(', '))}">${free ? '<i class="ph ph-check"></i> ' : ''}You ${c.available} / ${c.owned}</span>`);
+  }
+
+  if (c.available === 0) {
+    c.otherOwners.slice(0, OWNERS_SHOWN).forEach((o) => badges.push(ownerBadge(o)));
+    const rest = c.otherOwners.slice(OWNERS_SHOWN);
+    if (rest.length) {
+      const names = rest.map((o) => `${o.username}: ${o.available} of ${o.totalOwned} available`).join('\n');
+      badges.push(`<span class="edhrec-muted" title="${escapeHtml(names)}">+${rest.length} more</span>`);
+    }
+  }
+
+  return badges.length ? `<div class="edhrec-owners">${badges.join('')}</div>` : '<span class="edhrec-missing" title="Nobody owns this card">—</span>';
+}
+
+const OWNERS_SHOWN = 2;
+
+function ownerBadge(o) {
+  if (o.available === 0) {
+    return `<span class="edhrec-other edhrec-other-lent" title="${escapeHtml(`${o.username} owns ${o.totalOwned}, all lent out`)}">${escapeHtml(o.username)}, lent out</span>`;
+  }
+  const title = `${o.username} owns ${o.totalOwned}, ${o.available} not lent out. It may be in one of their decks, so ask first.`;
+  return `<span class="edhrec-other" title="${escapeHtml(title)}"><i class="ph ph-arrows-left-right"></i> ${escapeHtml(o.username)} ${o.available}</span>`;
 }
 
 function render() {
@@ -193,7 +237,7 @@ function render() {
       <div class="edhrec-chips">
         ${Object.keys(FILTERS).map((f) => `
           <button type="button" class="btn btn-sm ${state.filter === f ? 'btn-primary' : 'btn-secondary'}" data-filter="${f}">
-            ${{ all: 'All', owned: 'Owned', available: 'Free to use', missing: 'Missing' }[f]}
+            ${{ all: 'All', owned: 'Owned', available: 'Free to use', elsewhere: 'In another collection', missing: 'Missing' }[f]}
           </button>`).join('')}
       </div>
       <select data-control="category">
@@ -242,7 +286,7 @@ function render() {
           <th>Category</th>
           ${sortHeader('inclusion', 'Inclusion', 'num', "Share of this commander's decks that run it")}
           ${sortHeader('synergy', 'Synergy', 'num', 'How much more often than in other decks of these colours')}
-          ${sortHeader('have', 'Have', 'num', 'Free to use / owned')}
+          ${sortHeader('collection', 'Collection', '', 'Your copies (free to use / owned), or who else has one')}
           ${sortHeader('price', 'Price', 'num')}
         </tr></thead>
         ${groups.map((g) => {

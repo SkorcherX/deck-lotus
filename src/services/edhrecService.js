@@ -1,6 +1,7 @@
 import db from '../db/connection.js';
 import { commanderSlug, parseCommanderPage } from '../shared/edhrecPage.js';
 import { LIVE_LOAN_STATUSES } from './loanHoldings.js';
+import { getOtherOwners } from './loanService.js';
 import { isBasicLandSql } from './basicLands.js';
 import { parseDeckList, importDeck, findCard } from './importService.js';
 import { recordDeckEvent, AUDIT_ACTIONS } from './auditService.js';
@@ -18,6 +19,8 @@ import { normalizeForSearch } from '../utils/cardNameMatch.js';
  *
  * Ownership is counted the way the Inventory page counts it: owned across
  * every printing and finish, `available` = owned − in decks − lent out.
+ * `otherOwners` is who else holds the card; their `available` never takes off
+ * deck use (see getOtherOwners), so the two counts are not comparable.
  */
 
 const EDHREC_BASE = process.env.EDHREC_URL || 'https://json.edhrec.com/pages/commanders';
@@ -176,6 +179,13 @@ export function suggestCommanders(query, limit = 10) {
     .map((r) => ({ name: r.name, manaCost: r.mana_cost, typeLine: r.type_line }));
 }
 
+/** Other users holding a card, those with a copy to spare first. */
+function otherOwnersOf(userId, cardId) {
+  return getOtherOwners(userId, cardId)
+    .map(({ username, totalOwned, available }) => ({ username, totalOwned, available }))
+    .sort((a, b) => (b.available > 0) - (a.available > 0));
+}
+
 export async function getCommanderRecommendations(userId, input, { refresh = false } = {}) {
   const slug = commanderSlug(input);
   if (!slug) throw new EdhrecError('Enter a commander name or an EDHREC URL', 400);
@@ -185,7 +195,7 @@ export async function getCommanderRecommendations(userId, input, { refresh = fal
 
   const cards = page.cards.map((c) => {
     const row = owned.get(c.name);
-    if (!row) return { ...c, cardId: null, matched: false, owned: 0, inDecks: 0, lentOut: 0, available: 0 };
+    if (!row) return { ...c, cardId: null, matched: false, owned: 0, inDecks: 0, lentOut: 0, available: 0, otherOwners: [] };
     return {
       ...c,
       cardId: row.card_id,
@@ -201,6 +211,7 @@ export async function getCommanderRecommendations(userId, input, { refresh = fal
       inDecks: row.in_decks,
       lentOut: row.lent_out,
       available: Math.max(0, row.owned - row.in_decks - row.lent_out),
+      otherOwners: row.is_basic ? [] : otherOwnersOf(userId, row.card_id),
     };
   });
 

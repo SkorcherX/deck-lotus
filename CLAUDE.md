@@ -532,7 +532,11 @@ taken on GitHub — only do it when explicitly asked.
   in `edhrec_cache` (migration 051) by card **name** — a cache, not user data,
   so backupService does not carry it — and a stale copy is served when EDHREC
   is unreachable. Ownership is counted like the Inventory page (available =
-  owned − in decks − lent out) and basic lands count as had. "New idea deck"
+  owned − in decks − lent out) and basic lands count as had. The Collection
+  column also names other owners (`otherOwners`, from `getOtherOwners`) when
+  the caller has no free copy; their count never takes off deck use, per the
+  partner-browse rule, and it does not change what goes to the shopping list.
+  "New idea deck"
   imports the picks with the commander on top and sets status `idea`, so it
   never contests a real deck's cards.
 - Local store prices (Shopping page, `client/src/components/localStores.js`,
