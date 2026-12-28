@@ -7767,6 +7767,8 @@ body.maintenance-locked #app {
 
 .avail-unlimited { font-style: italic; }
 
+.ip-borrowed { font-size: 0.75rem; color: var(--primary); }
+
 .ip-btn {
   /* 2.25rem keeps the target usable on touch without dominating the tile */
   flex: 1;

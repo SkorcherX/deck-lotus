@@ -23,7 +23,11 @@ const loans = await import('../../src/services/loanService.js');
 const { getDeckReadiness } = await import('../../src/services/deckReadinessService.js');
 const { getShoppingList } = await import('../../src/services/shoppingService.js');
 const { createTrade, getDisruptions, browsePartnerInventory } = await import('../../src/services/tradeService.js');
-const { getInventory, getInventoryStats } = await import('../../src/services/inventoryService.js');
+const {
+  getInventory, getInventoryStats, getBuilderInventory, getSellableInventory
+} = await import('../../src/services/inventoryService.js');
+const { getDeckById } = await import('../../src/services/deckService.js');
+const { toggleCardOwnership } = await import('../../src/services/cardService.js');
 
 let lender, borrower, printingId, lenderDeck, borrowerDeck;
 
@@ -116,6 +120,44 @@ test('a lent card can be neither lent twice nor traded away', () => {
   );
 });
 
+test('the deck builder offers the borrowed copy without owning it', () => {
+  const panel = (deckId, filters = {}) => getBuilderInventory(borrower, deckId, { name: 'force', ...filters }).items;
+
+  const [row] = panel(borrowerDeck);
+  assert.equal(row.printingId, printingId);
+  assert.equal(row.owned, 0);
+  assert.equal(row.borrowed, 1);
+  assert.deepEqual(row.borrowedFrom, ['lender']);
+  assert.equal(row.free, 0, 'the one copy is already in this deck');
+  assert.equal(panel(borrowerDeck, { onlyFree: true }).length, 0);
+
+  const [card] = getDeckById(borrowerDeck, borrower).cards;
+  assert.equal(card.is_available, 1);
+  assert.deepEqual(card.borrowed_from, ['lender']);
+  assert.deepEqual(getDeckById(lenderDeck, lender).cards[0].borrowed_from, []);
+});
+
+test('pressing the green dot on a borrowed card adds nothing', () => {
+  const { id: cardId } = db.get(`SELECT id FROM cards WHERE name = 'Force of Will'`);
+  const result = toggleCardOwnership(borrower, cardId, { removeOne: true, printingId });
+  assert.equal(result.nothingToRemove, true);
+  assert.equal(owned(borrower), 0);
+});
+
+test('a borrowed copy is never offered for sale, and grades do not split the row', () => {
+  // Two owned copies at two grades, one borrowed, one in the deck.
+  for (const condition of ['NM', 'LP']) {
+    db.run(`INSERT INTO owned_printings (user_id, printing_id, quantity, is_foil, condition) VALUES (?, ?, 1, 0, ?)`,
+      [borrower, printingId, condition]);
+  }
+  const rows = getBuilderInventory(borrower, borrowerDeck, { name: 'force' }).items;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].owned, 2);
+  assert.equal(rows[0].free, 2);
+  assert.equal(getSellableInventory(borrower).reduce((n, i) => n + i.sellable, 0), 1);
+  db.run(`DELETE FROM owned_printings WHERE user_id = ?`, [borrower]);
+});
+
 test('asking for it back and returning it restores both sides', () => {
   const loan = loans.listLoans(lender).lent[0];
 
@@ -138,4 +180,5 @@ test('asking for it back and returning it restores both sides', () => {
   assert.equal(missing(lender, lenderDeck), 0);
   assert.equal(owned(lender), 1);
   assert.throws(() => loans.markReturned(loan.id, lender), /already returned/);
+  assert.equal(getBuilderInventory(borrower, borrowerDeck, { name: 'force' }).total, 0);
 });

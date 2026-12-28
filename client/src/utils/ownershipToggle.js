@@ -66,13 +66,37 @@ export async function toggleOwnership(cardId, cardName = 'this card') {
  * because the copies owned are in use elsewhere. `printingId`/`isFoil` name
  * the copy the deck lists, which the server uses first.
  *
+ * A borrowed card is not the user's to add or remove. Green with no copy of
+ * their own changes nothing, and grey asks first, because recording the
+ * lender's card here would count it in two collections.
+ *
  * Returns `{ changed }`; the caller reads availability back from the deck,
  * since it depends on every other deck too.
  */
-export async function toggleOwnershipOneCopy(cardId, cardName = 'this card', { available, printingId, isFoil } = {}) {
+export async function toggleOwnershipOneCopy(cardId, cardName = 'this card', { available, printingId, isFoil, borrowedFrom = [] } = {}) {
+  const lenders = borrowedFrom.join(', ');
+
+  if (!available && lenders) {
+    const ok = await confirmDialog({
+      title: `Add your own ${cardName}?`,
+      message: `You are borrowing this card from ${lenders}, and it already counts for your decks. `
+        + 'Only add a copy if you own another one.',
+      confirmText: 'Add my own copy',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return { changed: false };
+  }
+
   const result = await api.toggleCardOwnership(cardId, available
     ? { removeOne: true, printingId, isFoil }
     : { addOne: true, printingId, isFoil });
+
+  if (result.nothingToRemove) {
+    showToast(lenders
+      ? `${cardName} is borrowed from ${lenders}, so there is no copy of yours to remove`
+      : `You own no copy of ${cardName} to remove`, 'info', 3000);
+    return { changed: false };
+  }
 
   const n = result.copyCount;
   if (result.removedOne) {
@@ -103,7 +127,11 @@ export async function toggleOwnershipOneCopy(cardId, cardName = 'this card', { a
  */
 export function ownershipToggleAttrs(card, { isOwned = card.is_owned, deckDot = false } = {}) {
   const name = card.name || 'this card';
-  const label = toggleLabel(name, isOwned, deckDot);
+  const lenders = deckDot ? (card.borrowed_from || []).join(', ') : '';
+  // With only a borrowed copy there is nothing the press could remove.
+  const label = lenders && isOwned && !card.is_owned
+    ? `Available: ${name}. Borrowed from ${lenders}.`
+    : toggleLabel(name, isOwned, deckDot) + (lenders ? ` Borrowed from ${lenders}.` : '');
 
   return `data-card-id="${card.id ?? card.card_id}" data-card-name="${escapeAttr(name)}"`
     + ` aria-pressed="${isOwned ? 'true' : 'false'}" aria-label="${escapeAttr(label)}"`

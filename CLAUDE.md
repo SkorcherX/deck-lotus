@@ -334,6 +334,12 @@ taken on GitHub — only do it when explicitly asked.
   On the lender's inventory, live loans show as `total_lent_out` / `lent_to`
   and come off `available`; `availability: 'lent_out'` filters to them.
   `browsePartnerInventory` and the collection share strip both fields.
+- Borrowed cards show in the deck builder's "From Inventory" panel
+  (`borrowed` / `borrowedFrom` in `AVAILABILITY_CTE`) and count toward `free`,
+  but never toward `owned`; `getSellableInventory` takes them back off, since
+  they are not the borrower's to sell. The deck dot's `removeOne` with no owned
+  copy does nothing — it used to fall through to the add and duplicate the
+  lender's card — and a grey press on a borrowed card asks first.
 - The card popup's "Other Collections" (`getOtherOwners` in `loanService.js`,
   returned as `otherOwners` by `/api/cards/:id/ownership-usage`) shows who else
   holds a card. Its `available` is owned minus lent out — what a loan or trade

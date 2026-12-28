@@ -2,6 +2,7 @@ import db from '../db/connection.js';
 import crypto from 'crypto';
 import { getDisruptionCounts, getDisruptions } from './tradeService.js';
 import { recordDeckEvent, AUDIT_ACTIONS } from './auditService.js';
+import { getBorrowedByCard } from './loanService.js';
 import { getDeckRecords, getDeckRecord } from './deckGameService.js';
 import { getDeckReadinessSummaries, getDeckReadiness } from './deckReadinessService.js';
 import { parsePlan } from './deckPlanService.js';
@@ -162,13 +163,18 @@ export function getDeckById(deckId, userId) {
   // it from another one", not merely "I own one somewhere". A card is short
   // when readiness says copies are missing or held by a deck at least as
   // committed as this one. Basic lands are never short. Maybeboard cards are
-  // not claims, so readiness does not judge them and plain ownership stands.
+  // not claims, so readiness does not judge them and having a copy, owned or
+  // borrowed, is enough.
   const short = new Set(
     (readiness?.shortfalls || []).map((c) => c.cardId)
   );
+  const borrowed = getBorrowedByCard(userId);
   for (const card of cards) {
+    const loan = borrowed.get(card.card_id);
+    card.borrowed = loan?.quantity || 0;
+    card.borrowed_from = loan?.from || [];
     card.is_available = card.board_type === 'maybeboard'
-      ? card.is_owned
+      ? (card.is_owned || loan ? 1 : 0)
       : (short.has(card.card_id) ? 0 : 1);
   }
 

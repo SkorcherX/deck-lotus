@@ -425,6 +425,23 @@ export function listLoans(userId) {
 }
 
 /**
+ * Copies a user is borrowing right now, by card id: `{ quantity, from }`,
+ * where `from` names the lenders. For the borrower's own screens only.
+ */
+export function getBorrowedByCard(userId) {
+  const rows = db.all(
+    `SELECT p.card_id, SUM(cl.quantity) AS quantity, GROUP_CONCAT(DISTINCT u.username) AS lenders
+       FROM card_loans cl
+       JOIN printings p ON p.uuid = cl.printing_uuid
+       JOIN users u ON u.id = cl.lender_user_id
+      WHERE cl.borrower_user_id = ? AND cl.status IN (${LIVE})
+      GROUP BY p.card_id`,
+    [userId]
+  );
+  return new Map(rows.map((r) => [r.card_id, { quantity: r.quantity, from: r.lenders.split(',') }]));
+}
+
+/**
  * Loans waiting on this user: requests to approve, and cards their owner has
  * asked to have back. Drives the nav badge.
  */

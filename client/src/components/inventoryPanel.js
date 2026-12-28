@@ -421,7 +421,9 @@ async function loadFeed() {
 function availabilityLine(item) {
   if (item.unlimited) return '<span class="avail-unlimited">basic land · unlimited</span>';
 
-  const parts = [`${item.owned} owned`];
+  const parts = [];
+  if (item.owned > 0 || !item.borrowed) parts.push(`${item.owned} owned`);
+  if (item.borrowed > 0) parts.push(`${item.borrowed} borrowed`);
   if (item.committed > 0) parts.push(`${item.committed} in other decks`);
   if (item.inThisDeck > 0) parts.push(`${item.inThisDeck} here`);
   if (item.lent > 0) parts.push(`${item.lent} lent out`);
@@ -490,6 +492,7 @@ function renderFeed() {
               <span class="ip-mana">${formatMana(item.manaCost)}</span>
             </div>
             <div class="ip-avail">${availabilityLine(item)}</div>
+            ${item.borrowed > 0 ? `<div class="ip-borrowed">Borrowed from ${escapeHtml(item.borrowedFrom.join(', '))}</div>` : ''}
             ${item.fit ? `<div class="ip-fit">${fitLine(item.fit)}</div>` : ''}
             <div class="ip-controls">
               <button class="ip-btn" data-action="minus" aria-label="Remove one ${name}"

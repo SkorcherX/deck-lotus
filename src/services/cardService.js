@@ -746,6 +746,13 @@ export function toggleCardOwnership(userId, cardId, context = {}) {
     return { owned: true, added: true, addedOne: true, copyCount: copies, message: 'Added one copy to collection' };
   }
 
+  // A deck's dot is green for a borrowed card too. Asked to remove a copy when
+  // none is owned, do nothing: falling through to the add below would put the
+  // lender's card in a second collection.
+  if (context.removeOne && ownedPrintings.length === 0) {
+    return { owned: false, removed: false, nothingToRemove: true, copyCount: 0, message: 'No owned copy to remove' };
+  }
+
   if (ownedPrintings.length > 0) {
     const copies = ownedPrintings.reduce((sum, row) => sum + row.quantity, 0);
     const foils = ownedPrintings.reduce((sum, row) => sum + (row.is_foil ? row.quantity : 0), 0);

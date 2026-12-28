@@ -1752,6 +1752,7 @@ async function toggleCardOwnership(cardId, buttonEl) {
       available: Boolean(deckCard?.is_available),
       printingId: deckCard?.printing_id,
       isFoil: Boolean(deckCard?.is_foil),
+      borrowedFrom: deckCard?.borrowed_from || [],
     });
     if (!changed) return;
 

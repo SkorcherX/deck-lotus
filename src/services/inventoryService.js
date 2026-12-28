@@ -1926,8 +1926,9 @@ const IS_BASIC_LAND = isBasicLandSql('c');
  *
  * Ends with an `availability` table holding one row per printing-and-finish,
  * carrying enough card detail to render a list without a second query.
- * Expects seven leading parameters, in order:
- *   userId, userId, currentDeckId, currentDeckId, userId, userId (lent), userId
+ * Expects nine leading parameters, in order:
+ *   userId, userId, userId (borrowed keys), currentDeckId, currentDeckId, userId,
+ *   userId (lent), userId (borrowed), userId
  */
 const AVAILABILITY_CTE = `
   WITH keys AS (
@@ -1937,6 +1938,12 @@ const AVAILABILITY_CTE = `
       FROM deck_cards dc
       JOIN decks d ON d.id = dc.deck_id
      WHERE d.user_id = ?
+    UNION
+    SELECT bp.id, cl.is_foil
+      FROM card_loans cl
+      JOIN printings bp ON bp.uuid = cl.printing_uuid
+     WHERE cl.borrower_user_id = ?
+       AND cl.status IN ${LIVE_LOANS}
   ),
   usage AS (
     SELECT dc.printing_id,
@@ -1958,6 +1965,18 @@ const AVAILABILITY_CTE = `
      WHERE cl.lender_user_id = ?
        AND cl.status IN ${LIVE_LOANS}
      GROUP BY lp.id, cl.is_foil
+  ),
+  -- Copies borrowed on a live loan: in hand, so a deck can use them, but never
+  -- added to \`owned\`. The lender's row is the only one that counts the card.
+  borrowed AS (
+    SELECT bp.id AS printing_id, cl.is_foil, SUM(cl.quantity) AS borrowed,
+           GROUP_CONCAT(DISTINCT u.username) AS borrowed_from
+      FROM card_loans cl
+      JOIN printings bp ON bp.uuid = cl.printing_uuid
+      JOIN users u ON u.id = cl.lender_user_id
+     WHERE cl.borrower_user_id = ?
+       AND cl.status IN ${LIVE_LOANS}
+     GROUP BY bp.id, cl.is_foil
   ),
   availability AS (
     SELECT
@@ -1983,23 +2002,34 @@ const AVAILABILITY_CTE = `
       COALESCE(u.committed, 0)    AS committed,
       COALESCE(u.in_this_deck, 0) AS in_this_deck,
       COALESCE(l.lent, 0)         AS lent,
+      COALESCE(b.borrowed, 0)     AS borrowed,
+      b.borrowed_from,
       CASE WHEN ${IS_BASIC_LAND} THEN 1 ELSE 0 END AS is_basic_land
     FROM keys k
     JOIN printings p ON p.id = k.printing_id
     JOIN cards c ON c.id = p.card_id
-    LEFT JOIN owned_printings o
-      ON o.user_id = ? AND o.printing_id = k.printing_id AND o.is_foil = k.is_foil
+    -- Summed across conditions: joined raw, a printing held at two grades came
+    -- back as two rows, each charged with every deck and loan.
+    LEFT JOIN (
+      SELECT printing_id, is_foil, SUM(quantity) AS quantity
+        FROM owned_printings
+       WHERE user_id = ?
+       GROUP BY printing_id, is_foil
+    ) o
+      ON o.printing_id = k.printing_id AND o.is_foil = k.is_foil
     LEFT JOIN usage u
       ON u.printing_id = k.printing_id AND u.is_foil = k.is_foil
     LEFT JOIN lent l
       ON l.printing_id = k.printing_id AND l.is_foil = k.is_foil
+    LEFT JOIN borrowed b
+      ON b.printing_id = k.printing_id AND b.is_foil = k.is_foil
   )
 `;
 
 /** -1 never matches a real deck id, so a null deckId needs no NULL handling. */
 function availabilityParams(userId, deckId) {
   const currentDeck = deckId ?? -1;
-  return [userId, userId, currentDeck, currentDeck, userId, userId, userId];
+  return [userId, userId, userId, currentDeck, currentDeck, userId, userId, userId, userId];
 }
 
 /** Shape one availability row for callers. */
@@ -2017,8 +2047,10 @@ function toAvailability(row) {
     committed: row.committed,
     inThisDeck: row.in_this_deck,
     lent: row.lent || 0,
+    borrowed: row.borrowed || 0,
+    borrowedFrom: row.borrowed_from ? row.borrowed_from.split(',') : [],
     // Negative means over-allocated across decks — reported, never blocked.
-    free: unlimited ? null : row.owned - row.committed - row.in_this_deck - (row.lent || 0),
+    free: unlimited ? null : row.owned + (row.borrowed || 0) - row.committed - row.in_this_deck - (row.lent || 0),
     unlimited
   };
 }
@@ -2138,9 +2170,9 @@ export function getBuilderInventory(userId, deckId, filters = {}) {
   const where = [];
   const params = [];
 
-  // Only what they actually own — a deck card they do not own belongs in the
-  // deck list, not in a panel offering cards to add.
-  where.push('owned > 0');
+  // Only what they own or are borrowing — a deck card they have no copy of
+  // belongs in the deck list, not in a panel offering cards to add.
+  where.push('owned + borrowed > 0');
 
   // The name filter is kept out of `where` so the fuzzy fallback below can
   // swap it out for a card-id list while keeping every other filter intact.
@@ -2205,7 +2237,7 @@ export function getBuilderInventory(userId, deckId, filters = {}) {
   }
 
   if (onlyFree) {
-    where.push('(is_basic_land = 1 OR owned - committed - in_this_deck - lent > 0)');
+    where.push('(is_basic_land = 1 OR owned + borrowed - committed - in_this_deck - lent > 0)');
   }
 
   if (format && format.trim()) {
@@ -2561,7 +2593,10 @@ export function getSellableInventory(userId) {
   for (const [key, group] of groups) {
     const entry = availability.get(key);
     // Basic lands report free as null (unlimited); every owned copy is free.
-    const free = entry?.free ?? group.reduce((n, r) => n + r.quantity, 0);
+    // Borrowed copies count as free to play but are somebody else's to sell.
+    const free = entry?.free != null
+      ? entry.free - entry.borrowed
+      : group.reduce((n, r) => n + r.quantity, 0);
     for (const row of splitFreeAcrossConditions(group, free)) {
       items.push({
         printingId: row.printing_id,
