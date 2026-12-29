@@ -4590,6 +4590,20 @@ button.btn-icon.active {
   color: var(--on-rarity-mythic);
 }
 
+/* Inline beside a card name. The fallback colours cover special and bonus,
+   which have no fill of their own. */
+.rarity-badge.trade-rarity {
+  padding: 0.05rem 0.4rem;
+  font-size: 0.65rem;
+  vertical-align: middle;
+}
+
+.trade-rarity.rarity-special,
+.trade-rarity.rarity-bonus {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 .collector-number {
   font-size: 0.75rem;
   color: var(--text-secondary);

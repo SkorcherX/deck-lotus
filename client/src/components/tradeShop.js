@@ -108,6 +108,8 @@ function addToCart(card, printing) {
       available: printing.quantity,
       cardName: card.name,
       setCode: printing.set_code,
+      collectorNumber: printing.collector_number,
+      rarity: printing.rarity,
       price: printing.price,
       typeLine: card.type_line,
       colors: card.colors,
@@ -434,8 +436,9 @@ function renderCart() {
       <div style="flex:1;min-width:0;">
         <div style="font-size:0.9rem;">
           ${item.quantity}x ${escapeHtml(item.cardName)}
-          <span style="color:var(--text-secondary);">${escapeHtml((item.setCode || '').toUpperCase())}</span>
+          <span style="color:var(--text-secondary);">${escapeHtml((item.setCode || '').toUpperCase())}${item.collectorNumber ? ` #${escapeHtml(item.collectorNumber)}` : ''}</span>
           ${item.isFoil ? '<span style="color:var(--primary);font-size:0.75rem;">foil</span>' : ''}
+          ${item.rarity ? `<span class="rarity-badge rarity-${escapeHtml(item.rarity)} trade-rarity">${escapeHtml(item.rarity)}</span>` : ''}
         </div>
         <div style="font-size:0.78rem;color:var(--text-secondary);">
           ${escapeHtml((item.typeLine || '').split('—')[0].trim())} ·

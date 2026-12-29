@@ -65,10 +65,21 @@ function shortType(typeLine) {
   return typeLine.split('—')[0].trim();
 }
 
-/** Name, set and finish: the line that identifies the card. */
+/** Rarity as the same coloured pill the shopping list uses. */
+function rarityBadge(rarity) {
+  if (!rarity) return '';
+  const key = escapeHtml(String(rarity).toLowerCase());
+  return ` <span class="rarity-badge rarity-${key} trade-rarity">${key}</span>`;
+}
+
+/** Name, set, collector number, finish and rarity: enough to find the copy. */
 function cardLine(item) {
-  const set = item.setCode ? ` <span style="color:var(--text-secondary);">${escapeHtml(item.setCode.toUpperCase())}</span>` : '';
-  return `${item.quantity}x ${escapeHtml(item.cardName)}${set}${finishLabel(item.isFoil)}`;
+  const where = [
+    item.setCode ? escapeHtml(item.setCode.toUpperCase()) : '',
+    item.collectorNumber ? `#${escapeHtml(item.collectorNumber)}` : '',
+  ].filter(Boolean).join(' ');
+  const set = where ? ` <span style="color:var(--text-secondary);">${where}</span>` : '';
+  return `${item.quantity}x ${escapeHtml(item.cardName)}${set}${finishLabel(item.isFoil)}${rarityBadge(item.rarity)}`;
 }
 
 /**
@@ -584,6 +595,8 @@ function addToDraft(side, printing, card) {
     isFoil: printing.is_foil === 1,
     cardName: card.name,
     setCode: printing.set_code,
+    collectorNumber: printing.collector_number,
+    rarity: printing.rarity,
     // Carried from the search result so the draft row can show what the card
     // is and what it costs without a second round trip. The price is the
     // printing's, in the finish being traded — the server values it the same

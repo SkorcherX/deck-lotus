@@ -182,3 +182,9 @@ test('asking for it back and returning it restores both sides', () => {
   assert.throws(() => loans.markReturned(loan.id, lender), /already returned/);
   assert.equal(getBuilderInventory(borrower, borrowerDeck, { name: 'force' }).total, 0);
 });
+
+test('a trade names the set, number and rarity, so the card can be found', () => {
+  const trade = createTrade(lender, borrower, [{ printingId, quantity: 1, direction: 'give' }]);
+  const [item] = trade.giving;
+  assert.deepEqual([item.setCode, item.collectorNumber, item.rarity], ['AAA', '1', 'rare']);
+});

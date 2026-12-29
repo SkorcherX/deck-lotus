@@ -859,7 +859,7 @@ const TRADE_COPY_PRICE = `
 
 const TRADE_ITEM_COLUMNS = `
   ti.id, ti.trade_id, ti.printing_id, ti.is_foil, ti.quantity, ti.direction, ti.declined,
-  p.set_code, p.collector_number, p.image_url,
+  p.set_code, p.collector_number, p.rarity, p.image_url,
   c.id AS card_id, c.name AS card_name, c.mana_cost, c.type_line, c.colors,
   ${TRADE_COPY_PRICE} AS unit_price
 `;
@@ -912,6 +912,7 @@ function shapeTrade(trade, items, userId) {
     colors: item.colors ? item.colors.split(',').filter(Boolean) : [],
     setCode: item.set_code,
     collectorNumber: item.collector_number,
+    rarity: item.rarity,
     imageUrl: item.image_url,
     unitPrice: item.unit_price,
     // Null where the printing has no synced price. Kept null rather than
