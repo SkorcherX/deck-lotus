@@ -392,6 +392,71 @@ export function createTradeRequest(fromUserId, toUserId, items, note = null) {
  * yes to the same set of cards before a single copy changes hands.
  */
 export function counterTrade(tradeId, userId, items, note = null, declinedItemIds = []) {
+  const { trade, declined } = loadAnswerableRequest(tradeId, userId, declinedItemIds);
+
+  // The counter picks from the initiator's collection, so those cards leave
+  // the initiator: direction 'give'.
+  const normalized = normalizeItems(items).map((item) => ({ ...item, direction: 'give' }));
+
+  for (const item of normalized) {
+    assertHasCopies(trade.from_user_id, item);
+  }
+
+  db.transaction(() => {
+    db.run(`DELETE FROM trade_items WHERE trade_id = ? AND direction = 'give'`, [tradeId]);
+    insertItems(tradeId, normalized);
+
+    markDeclined(tradeId, declined);
+
+    db.run(
+      `UPDATE trades
+          SET status = 'pending',
+              awaiting_user_id = ?,
+              note = COALESCE(?, note)
+        WHERE id = ?`,
+      [trade.from_user_id, note || null, tradeId]
+    );
+
+    // How many of the asked-for cards were kept back is the detail people
+    // come looking for when a trade turns out smaller than they remembered.
+    for (const partyId of [trade.from_user_id, trade.to_user_id]) {
+      recordTradeEvent({
+        userId: partyId,
+        actorUserId: userId,
+        counterpartyId: partyId === trade.from_user_id ? trade.to_user_id : trade.from_user_id,
+        action: AUDIT_ACTIONS.TRADE_COUNTER,
+        tradeId,
+        detail: { offered: normalized.length, declined: declined.length },
+      });
+    }
+  });
+
+  return getTradeById(tradeId, userId);
+}
+
+/**
+ * Answer a shopping request by simply handing the cards over, asking for
+ * nothing back.
+ *
+ * Unlike a counter-offer this completes the trade on the spot. The initiator
+ * chose these exact cards, so they have already said yes to receiving them,
+ * and there is no give side for them to agree to. The move itself is
+ * acceptTrade's, so a gift is checked, logged and reported to decks exactly
+ * as any other trade is; if it cannot go through, the request stays open.
+ */
+export function giveTrade(tradeId, userId, declinedItemIds = []) {
+  const { declined } = loadAnswerableRequest(tradeId, userId, declinedItemIds);
+
+  return db.transaction(() => {
+    markDeclined(tradeId, declined);
+    db.run(`UPDATE trades SET status = 'pending' WHERE id = ?`, [tradeId]);
+
+    return acceptTrade(tradeId, userId);
+  });
+}
+
+/** The request being answered and the cards kept back, or a clear refusal. */
+function loadAnswerableRequest(tradeId, userId, declinedItemIds) {
   const trade = loadTrade(tradeId);
 
   if (!trade) throw new Error('Trade not found');
@@ -426,57 +491,26 @@ export function counterTrade(tradeId, userId, items, note = null, declinedItemId
     );
   }
 
-  // The counter picks from the initiator's collection, so those cards leave
-  // the initiator: direction 'give'.
-  const normalized = normalizeItems(items).map((item) => ({ ...item, direction: 'give' }));
+  return { trade, declined };
+}
 
-  for (const item of normalized) {
-    assertHasCopies(trade.from_user_id, item);
+/**
+ * Set both ways round, so re-answering a request can un-decline a card the
+ * person changed their mind about rather than leaving it stuck.
+ */
+function markDeclined(tradeId, declined) {
+  db.run(
+    `UPDATE trade_items SET declined = 0 WHERE trade_id = ? AND direction = 'receive'`,
+    [tradeId]
+  );
+
+  if (declined.length > 0) {
+    db.run(
+      `UPDATE trade_items SET declined = 1
+        WHERE trade_id = ? AND id IN (${declined.map(() => '?').join(',')})`,
+      [tradeId, ...declined]
+    );
   }
-
-  db.transaction(() => {
-    db.run(`DELETE FROM trade_items WHERE trade_id = ? AND direction = 'give'`, [tradeId]);
-    insertItems(tradeId, normalized);
-
-    // Set both ways round, so re-answering a request can un-decline a card
-    // the person changed their mind about rather than leaving it stuck.
-    db.run(
-      `UPDATE trade_items SET declined = 0 WHERE trade_id = ? AND direction = 'receive'`,
-      [tradeId]
-    );
-
-    if (declined.length > 0) {
-      db.run(
-        `UPDATE trade_items SET declined = 1
-          WHERE trade_id = ? AND id IN (${declined.map(() => '?').join(',')})`,
-        [tradeId, ...declined]
-      );
-    }
-
-    db.run(
-      `UPDATE trades
-          SET status = 'pending',
-              awaiting_user_id = ?,
-              note = COALESCE(?, note)
-        WHERE id = ?`,
-      [trade.from_user_id, note || null, tradeId]
-    );
-
-    // How many of the asked-for cards were kept back is the detail people
-    // come looking for when a trade turns out smaller than they remembered.
-    for (const partyId of [trade.from_user_id, trade.to_user_id]) {
-      recordTradeEvent({
-        userId: partyId,
-        actorUserId: userId,
-        counterpartyId: partyId === trade.from_user_id ? trade.to_user_id : trade.from_user_id,
-        action: AUDIT_ACTIONS.TRADE_COUNTER,
-        tradeId,
-        detail: { offered: normalized.length, declined: declined.length },
-      });
-    }
-  });
-
-  return getTradeById(tradeId, userId);
 }
 
 /**

@@ -2,7 +2,8 @@
  * "Ask to borrow or trade" — a dialog for one card another user holds.
  *
  * Sends the same requests the trade shop does (a loan request, or a shopping
- * request the owner answers by picking something of yours), so nothing moves
+ * request the owner answers by giving the card, or by picking something of
+ * yours in return), so nothing moves
  * until the owner agrees. Owners and copies are read fresh when it opens: a
  * page can sit open long enough for a copy to be lent to somebody else.
  */
@@ -59,7 +60,7 @@ export async function askOwner({ cardId, cardName, ownerId = null }) {
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-act="cancel">Cancel</button>
-        <button type="button" class="btn btn-secondary" data-act="trade" title="They pick something of yours in return, then you accept">Ask to trade</button>
+        <button type="button" class="btn btn-secondary" data-act="trade" title="Yours to keep. They can give it to you, or pick something of yours in return">Ask to keep</button>
         <button type="button" class="btn btn-primary" data-act="borrow" title="It stays theirs, and you give it back">Ask to borrow</button>
       </div>
     </div>`;
@@ -93,7 +94,7 @@ export async function askOwner({ cardId, cardName, ownerId = null }) {
       showToast(
         kind === 'borrow'
           ? `Asked ${copy.username} to lend you ${cardName}`
-          : `Asked ${copy.username} to trade ${cardName}. They will pick what they want from yours`,
+          : `Asked ${copy.username} for ${cardName}. They can give it to you, or pick something of yours in return`,
         'success', 6000,
         { action: { label: `View ${page}`, onClick: () => window.dispatchEvent(new CustomEvent('navigate', { detail: { page } })) } }
       );

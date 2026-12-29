@@ -5,6 +5,7 @@ import {
   createTrade,
   createTradeRequest,
   counterTrade,
+  giveTrade,
   acceptTrade,
   declineTrade,
   cancelTrade,
@@ -23,6 +24,7 @@ import {
   sendTradeAccepted,
   sendTradeRequested,
   sendTradeCountered,
+  sendTradeGiven,
 } from '../services/notificationService.js';
 
 const router = express.Router();
@@ -238,6 +240,27 @@ router.post('/:id/counter', authenticate, async (req, res, next) => {
     );
 
     await sendTradeCountered(trade).catch((error) => {
+      console.warn('Trade notification failed:', error.message);
+    });
+
+    res.json(trade);
+  } catch (error) {
+    badRequest(res, error);
+  }
+});
+
+/**
+ * POST /api/trades/:id/give
+ * Answer a shopping request by handing the cards over for nothing back.
+ * Completes the trade: both collections move straight away.
+ */
+router.post('/:id/give', authenticate, async (req, res, next) => {
+  try {
+    const trade = giveTrade(
+      parseInt(req.params.id, 10), req.user.id, req.body?.declinedItemIds
+    );
+
+    await sendTradeGiven(trade).catch((error) => {
       console.warn('Trade notification failed:', error.message);
     });
 

@@ -416,7 +416,7 @@ function renderCart() {
        Pick what you want from ${escapeHtml(state.partner.username)}'s collection in
        return — they still have to accept.`
     : `Picked from ${escapeHtml(state.partner.username)}'s collection.
-       They will choose what they want from yours before anything is agreed.`;
+       They can give them to you, or choose something of yours in return.`;
 
   // Borrowing only makes sense when starting fresh: a counter-offer is the
   // second half of a swap, and half a trade cannot be half a loan.
@@ -611,7 +611,7 @@ async function sendCart() {
     showToast(
       state.mode === 'counter'
         ? 'Sent back — they have to accept before anything moves'
-        : `Sent to ${state.partner.username} — they will pick what they want from yours`,
+        : `Sent to ${state.partner.username} — they can give it, or pick something of yours`,
       'success'
     );
 
@@ -680,8 +680,8 @@ export function openTradeShop({
          Pick what you want from their collection in return.
        </div>`
     : `<div style="font-size:0.875rem;color:var(--text-secondary);">
-         Pick what you would like. ${escapeHtml(partner.username)} then chooses what they want
-         from your collection, and the trade only happens if you both agree.
+         Pick what you would like. ${escapeHtml(partner.username)} can give the cards to you,
+         or choose something of yours in return for you to agree to.
        </div>`;
 
   // Routed rather than shown directly, so the shop is a history entry and the

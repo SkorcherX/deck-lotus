@@ -145,7 +145,7 @@ export async function sendTradeRequested(trade) {
     title: `${trade.fromUsername} wants to trade`,
     message:
       `${trade.fromUsername} has picked out ${summarise(trade.receiving)} from your collection.` +
-      ` Have a look through theirs and choose what you want back.`,
+      ` Give it to them, or choose something of theirs in return.`,
     tags: 'shopping_cart,card_index',
   });
 }
@@ -170,6 +170,24 @@ export async function sendTradeCountered(trade) {
       `They want ${summarise(trade.receiving)} for the ${summarise(trade.giving)} you asked for.` +
       `${turnedDown} It is yours to accept or turn down.`,
     tags: 'handshake,card_index',
+  });
+}
+
+/**
+ * A shopping request was answered with the cards themselves, nothing asked
+ * for in return. Shaped from the giver's point of view.
+ */
+export async function sendTradeGiven(trade) {
+  const keptBack = trade.declinedItems.length
+    ? ` They are hanging on to ${summarise(trade.declinedItems)}.`
+    : '';
+
+  await push({
+    title: `${trade.toUsername} said yes to ${trade.fromUsername}`,
+    message:
+      `${trade.toUsername} gave ${trade.fromUsername} ${summarise(trade.giving)}` +
+      ` and wants nothing back.${keptBack} Both collections have been updated.`,
+    tags: 'gift,card_index',
   });
 }
 

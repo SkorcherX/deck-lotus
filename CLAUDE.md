@@ -100,6 +100,11 @@ taken on GitHub — only do it when explicitly asked.
   the other has yet to pick theirs. `trades.awaiting_user_id` says whose turn
   it is — the old "only the recipient can accept" rule stops holding the
   moment a counter-offer sends the trade back the other way.
+  A shopping request can also be answered with nothing back: `giveTrade`
+  (`POST /api/trades/:id/give`, "Give for free") completes it at once through
+  `acceptTrade`, with no second acceptance, because the initiator already
+  chose those exact cards. Debts between people are deliberately not tracked;
+  the note is where "for the $10" goes.
 - A trade that leaves a deck short writes a `deck_card_disruptions` row instead
   of editing the deck. The deck is shown exactly as listed until its owner
   acknowledges it and picks `removed` (deck shrinks; `checkFormatRules` then

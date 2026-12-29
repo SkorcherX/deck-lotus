@@ -137,7 +137,7 @@ function draftTotals(items) {
 // ---------------------------------------------------------------------------
 
 const STATUS_STYLE = {
-  awaiting_counter: { label: 'Shopping list sent', background: 'var(--bg-tertiary)', color: 'var(--text-secondary)' },
+  awaiting_counter: { label: 'Awaiting answer', background: 'var(--bg-tertiary)', color: 'var(--text-secondary)' },
   pending: { label: 'Awaiting reply', background: 'var(--bg-tertiary)', color: 'var(--text-secondary)' },
   accepted: { label: 'Done', background: 'var(--success-bright)', color: 'var(--on-accent)' },
   declined: { label: 'Declined', background: 'var(--secondary)', color: 'var(--on-accent)' },
@@ -167,7 +167,8 @@ function tradeCard(trade) {
   const actions = [];
 
   if (trade.canCounter) {
-    actions.push(`<button class="btn btn-primary btn-sm trade-counter" data-id="${trade.id}">Choose what you want</button>`);
+    actions.push(`<button class="btn btn-primary btn-sm trade-give" data-id="${trade.id}" title="Hand over what they asked for and take nothing back">Give for free</button>`);
+    actions.push(`<button class="btn btn-secondary btn-sm trade-counter" data-id="${trade.id}" title="Pick something of theirs in return, or keep some of the cards">Ask for something back</button>`);
   }
   if (trade.canAccept) {
     actions.push(`<button class="btn btn-primary btn-sm trade-accept" data-id="${trade.id}">Accept</button>`);
@@ -187,9 +188,12 @@ function tradeCard(trade) {
       : `<span style="font-size:0.75rem;padding:0.2rem 0.5rem;border-radius:4px;background:var(--bg-tertiary);color:var(--text-secondary);"><i class="ph ph-gift"></i> Gift to you</span>`)
     : '';
 
+  // Whoever started it offered something only if cards of theirs are in it;
+  // otherwise they asked.
+  const verb = (trade.viewerIsProposer ? trade.giving : trade.receiving).length ? 'offered' : 'asked';
   const heading = trade.viewerIsProposer
-    ? `You offered ${escapeHtml(trade.counterpartyName)}`
-    : `${escapeHtml(trade.counterpartyName)} offered you`;
+    ? `You ${verb} ${escapeHtml(trade.counterpartyName)}`
+    : `${escapeHtml(trade.counterpartyName)} ${verb} you`;
 
   return `
     <div class="settings-section" style="padding:1rem;">
@@ -207,7 +211,7 @@ function tradeCard(trade) {
             <i class="ph ph-arrow-up-right"></i> You send
           </div>
           ${tradeSide(trade.giving, trade.needsCounter
-            ? 'Waiting on their pick from your collection.'
+            ? 'Waiting on them. They can give it, or pick something of yours.'
             : 'Nothing — this is a gift to you.')}
           ${totalsLine(trade.givingTotals)}
         </div>
@@ -216,7 +220,7 @@ function tradeCard(trade) {
             <i class="ph ph-arrow-down-left"></i> You get
           </div>
           ${tradeSide(trade.receiving, trade.needsCounter
-            ? 'Nothing chosen yet — pick what you want back.'
+            ? 'Nothing, unless you ask for something back.'
             : 'Nothing back — this is a gift.')}
           ${totalsLine(trade.receivingTotals)}
         </div>
@@ -263,8 +267,9 @@ function renderTrades() {
 
   // Trades waiting on somebody come first: they are the only ones that need
   // an action, and burying them under finished history is how they get missed.
-  const pending = state.trades.filter((trade) => trade.status === 'pending');
-  const history = state.trades.filter((trade) => trade.status !== 'pending');
+  const isOpen = (trade) => trade.status === 'pending' || trade.status === 'awaiting_counter';
+  const pending = state.trades.filter(isOpen);
+  const history = state.trades.filter((trade) => !isOpen(trade));
 
   const section = (title, trades) => (trades.length
     ? `<h3 style="margin:1rem 0 0.5rem;font-size:0.95rem;color:var(--text-secondary);">${title}</h3>
@@ -273,6 +278,12 @@ function renderTrades() {
 
   list.innerHTML = section('Open', pending) + section('History', history);
 
+  list.querySelectorAll('.trade-give').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const trade = state.trades.find((entry) => String(entry.id) === btn.dataset.id);
+      if (trade) giveRequested(trade);
+    });
+  });
   list.querySelectorAll('.trade-counter').forEach((btn) => {
     btn.addEventListener('click', () => startCounter(btn.dataset.id));
   });
@@ -333,6 +344,49 @@ async function respond(tradeId, action) {
 }
 
 /**
+ * Hand over what was asked for, with nothing coming back. This finishes the
+ * trade, so it gets the same one confirmation accepting does, naming any of
+ * your own decks it would leave short.
+ */
+async function giveRequested(trade, declinedIds = []) {
+  const items = trade.giving.filter((item) => !declinedIds.includes(item.id));
+  const cards = items.reduce((sum, item) => sum + item.quantity, 0);
+  const names = items
+    .map((item) => `${item.quantity}x ${item.cardName}${item.isFoil ? ' (foil)' : ''}`)
+    .join(', ');
+
+  try {
+    showLoading();
+    const impact = await api.previewTrade(trade.fromUserId, items.map((item) => ({
+      printingId: item.printingId, isFoil: item.isFoil, quantity: item.quantity, direction: 'give',
+    })));
+    hideLoading();
+
+    const decks = [...new Set(impact.from.flatMap((row) => row.decks.map((deck) => deck.deckName)))];
+
+    const ok = await confirmDialog({
+      title: `Give ${cards === 1 ? 'this card' : 'these cards'} to ${escapeHtml(trade.fromUsername)}?`,
+      message: `${escapeHtml(names)} will move to ${escapeHtml(trade.fromUsername)}'s collection for good, with nothing in return.`
+        + (decks.length ? ` This leaves these decks of yours short: ${escapeHtml(decks.join(', '))}.` : ''),
+      confirmText: 'Give',
+    });
+    if (!ok) return false;
+
+    showLoading();
+    await api.giveTrade(trade.id, declinedIds);
+    await loadTrades();
+    window.dispatchEvent(new CustomEvent('trades:changed'));
+    hideLoading();
+    showToast(`Given to ${trade.fromUsername}. Both collections updated`, 'success');
+    return true;
+  } catch (error) {
+    hideLoading();
+    showToast(error.message, 'error');
+    return false;
+  }
+}
+
+/**
  * Answer a shopping request by shopping back.
  *
  * The initiator's collection is what gets browsed, and what they asked for
@@ -367,8 +421,8 @@ function showRequestReview(trade) {
     modalBody.innerHTML = `
       <h2>${escapeHtml(trade.fromUsername)} asked for these</h2>
       <p style="color:var(--text-secondary);font-size:0.9rem;margin:0.5rem 0 1rem;">
-        Turn down anything you would rather keep. You will pick what you want
-        in return next.
+        Turn down anything you would rather keep. Then pick what you want in
+        return, or give the rest for free.
       </p>
       <div style="display:flex;flex-direction:column;gap:0.35rem;">
         ${trade.giving.map((item) => {
@@ -392,13 +446,14 @@ function showRequestReview(trade) {
       </div>
       <div style="margin-top:1rem;font-size:0.875rem;color:var(--text-secondary);">
         ${keeping.length
-          ? `Willing to trade ${keeping.length} of ${trade.giving.length}.`
+          ? `Willing to part with ${keeping.length} of ${trade.giving.length}.`
           : 'You have turned down everything — that is a decline, not a counter-offer.'}
       </div>
       <div style="display:flex;gap:0.5rem;margin-top:1rem;">
         <button id="review-continue" class="btn btn-primary" style="flex:1;" ${keeping.length ? '' : 'disabled'}>
           Now pick what you want
         </button>
+        <button id="review-give" class="btn btn-secondary" ${keeping.length ? '' : 'disabled'}>Give for free</button>
         <button id="review-cancel" class="btn btn-secondary">Cancel</button>
       </div>
     `;
@@ -416,6 +471,11 @@ function showRequestReview(trade) {
 
     document.getElementById('review-cancel').addEventListener('click', () => {
       modal.classList.add('hidden');
+    });
+
+    document.getElementById('review-give').addEventListener('click', () => {
+      modal.classList.add('hidden');
+      giveRequested(trade, [...declined]);
     });
 
     document.getElementById('review-continue').addEventListener('click', () => {
@@ -454,8 +514,8 @@ function showPartnerPicker() {
   modalBody.innerHTML = `
     <h2>Whose collection?</h2>
     <p style="color:var(--text-secondary);font-size:0.9rem;margin:0.5rem 0 1rem;">
-      Browse their cards and pick out what you would like. They choose what they
-      want from yours before anything is agreed.
+      Browse their cards and pick out what you would like. They can give them to
+      you, or choose something of yours in return.
     </p>
     <div style="display:flex;flex-direction:column;gap:0.5rem;">
       ${state.partners.map((partner) => `

@@ -1144,6 +1144,13 @@ class ApiClient {
     });
   }
 
+  async giveTrade(id, declinedItemIds = []) {
+    return this.request(`/trades/${id}/give`, {
+      method: 'POST',
+      body: JSON.stringify({ declinedItemIds }),
+    });
+  }
+
   async previewTrade(toUserId, items) {
     return this.request('/trades/preview', {
       method: 'POST',
