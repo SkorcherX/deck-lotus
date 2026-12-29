@@ -17,6 +17,8 @@ import { zoomButton } from '../utils/cardZoom.js';
 import { showCardPreview, hideCardPreview, isHoverPointer } from '../utils/cardPreview.js';
 import { openMimic } from './deckMimic.js';
 import { openPullList } from './deckPull.js';
+import { renderTypeBreakdown } from './typeBreakdown.js';
+import { actualManaValue as calculateActualCMC, cardTypeOf } from '../../../src/shared/typeBreakdown.js';
 import { EXPORT_FORMATS, formatDeckExport, exportFilename } from '../utils/deckExport.js';
 
 // Mana Pool's /search page 404s, but /card/{slug} goes straight to the
@@ -33,7 +35,8 @@ let searchTimeout = null;
 // which is not the same as `color`: an Island's colors is empty and only its
 // colour identity says blue, so "show me the lands that make blue" needs its
 // own dimension.
-let currentFilter = { cmc: null, color: null, ownership: null, produces: null };
+let currentFilter = { cmc: null, color: null, ownership: null, produces: null, typeCost: null };
+const openTypes = new Set(); // Card types expanded in the stats panel
 let deckFilterQuery = ''; // Name filter for deck cards
 let deckFilterRarity = 'all'; // Rarity of the printing the deck lists
 let exampleHand = []; // Current example hand
@@ -985,7 +988,7 @@ function renderDeckCards() {
   let maybeboardCards = currentDeck.cards.filter(isMaybeboardCard);
 
   // Apply filters
-  const hasFilter = currentFilter.cmc !== null || currentFilter.color !== null || currentFilter.ownership !== null || currentFilter.produces !== null || deckFilterQuery || deckFilterRarity !== 'all';
+  const hasFilter = currentFilter.cmc !== null || currentFilter.color !== null || currentFilter.ownership !== null || currentFilter.produces !== null || currentFilter.typeCost !== null || deckFilterQuery || deckFilterRarity !== 'all';
 
   // Apply name filter
   if (deckFilterQuery) {
@@ -1006,6 +1009,15 @@ function renderDeckCards() {
     mainboardCards = mainboardCards.filter(c => calculateActualCMC(c) === currentFilter.cmc);
     sideboardCards = sideboardCards.filter(c => calculateActualCMC(c) === currentFilter.cmc);
     maybeboardCards = maybeboardCards.filter(c => calculateActualCMC(c) === currentFilter.cmc);
+  }
+
+  // One cost within one card type, picked from the Card Types stat.
+  if (currentFilter.typeCost !== null) {
+    const { type, cmc } = currentFilter.typeCost;
+    const matches = (c) => cardTypeOf(c) === type && calculateActualCMC(c) === cmc;
+    mainboardCards = mainboardCards.filter(matches);
+    sideboardCards = sideboardCards.filter(matches);
+    maybeboardCards = maybeboardCards.filter(matches);
   }
 
   if (currentFilter.color !== null) {
@@ -1057,6 +1069,7 @@ function renderDeckCards() {
       currentFilter.color = null;
       currentFilter.ownership = null;
       currentFilter.produces = null;
+      currentFilter.typeCost = null;
       deckFilterRarity = 'all';
       const raritySelect = document.getElementById('deck-filter-rarity');
       if (raritySelect) raritySelect.value = 'all';
@@ -2216,39 +2229,6 @@ async function swapPrinting(deckCardId, newPrintingId) {
   }
 }
 
-// Helper function to calculate actual CMC from mana cost string
-// Handles DFC/split cards where stored CMC might be combined
-function calculateActualCMC(card) {
-  // If card has // in name (DFC or split card), calculate from mana_cost
-  if (card.name && card.name.includes(' // ') && card.mana_cost) {
-    // Parse mana cost like {3}{U}{U} -> 3 + 1 + 1 = 5
-    const cost = card.mana_cost;
-    let cmc = 0;
-
-    // Match all mana symbols
-    const symbols = cost.match(/\{[^}]+\}/g) || [];
-    for (const symbol of symbols) {
-      const inner = symbol.slice(1, -1); // Remove { }
-
-      // Check if it's a number
-      if (/^\d+$/.test(inner)) {
-        cmc += parseInt(inner);
-      } else if (inner === 'X') {
-        // X counts as 0 for CMC purposes
-        cmc += 0;
-      } else {
-        // Any other symbol (W, U, B, R, G, C, hybrid, phyrexian, etc.) counts as 1
-        cmc += 1;
-      }
-    }
-
-    return cmc;
-  }
-
-  // For normal cards, use stored CMC
-  return card.cmc || 0;
-}
-
 /**
  * Check the deck against its format's hard rules and paint the result.
  *
@@ -2420,6 +2400,7 @@ function renderRules() {
       currentFilter.cmc = filter.cmc ?? null;
       currentFilter.color = filter.color ?? null;
       currentFilter.produces = filter.produces ?? null;
+      currentFilter.typeCost = null;
       currentFilter.ownership = null;
 
       renderDeckCards();
@@ -2634,6 +2615,7 @@ function renderStats(stats) {
       currentFilter.ownership = null;
     }
     currentFilter.cmc = null; // Clear other filters
+    currentFilter.typeCost = null;
     currentFilter.color = null;
     renderDeckCards();
     renderStats(stats); // Re-render to update filter indicator
@@ -2718,6 +2700,7 @@ function renderStats(stats) {
         } else {
           currentFilter.cmc = cmc;
           currentFilter.color = null; // Clear color filter when CMC is selected
+          currentFilter.typeCost = null;
         }
         renderDeckCards();
         renderStats(stats); // Re-render to update highlighted segment
@@ -2736,6 +2719,7 @@ function renderStats(stats) {
         } else {
           currentFilter.cmc = cmc;
           currentFilter.color = null;
+          currentFilter.typeCost = null;
         }
         renderDeckCards();
         renderStats(stats);
@@ -2756,23 +2740,24 @@ function renderStats(stats) {
     });
   }
 
-  // Render type distribution as simple list
-  const typeDistribution = document.getElementById('type-distribution');
-  const totalTypeCards = stats.typeDistribution.reduce((sum, item) => sum + item.total_cards, 0);
-
-  typeDistribution.innerHTML = `
-    <div class="type-list">
-      ${stats.typeDistribution.map(item => {
-        const percentage = totalTypeCards > 0 ? ((item.total_cards / totalTypeCards) * 100).toFixed(1) : 0;
-        return `
-          <div class="type-list-item">
-            <span class="type-name">${item.type}</span>
-            <span class="type-stats">${item.total_cards} (${percentage}%)</span>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
+  // Counted from the cards on the page rather than from `stats`, so it agrees
+  // with the averages above and with what a click on a cost row filters to.
+  renderTypeBreakdown(document.getElementById('type-distribution'), mainboardCards, {
+    open: openTypes,
+    active: currentFilter.typeCost,
+    onPick: (pick) => {
+      const same = currentFilter.typeCost?.type === pick.type && currentFilter.typeCost.cmc === pick.cmc;
+      currentFilter.typeCost = same ? null : pick;
+      if (!same) {
+        currentFilter.cmc = null;
+        currentFilter.color = null;
+        currentFilter.ownership = null;
+        currentFilter.produces = null;
+      }
+      renderDeckCards();
+      renderStats(stats);
+    },
+  });
 
   // Render color distribution with mana icons
   const colorDistribution = document.getElementById('color-distribution');
@@ -2809,6 +2794,7 @@ function renderStats(stats) {
       } else {
         currentFilter.color = colors;
         currentFilter.cmc = null; // Clear CMC filter when color is selected
+        currentFilter.typeCost = null;
       }
       renderDeckCards();
       renderStats(stats); // Re-render to update highlighted bar

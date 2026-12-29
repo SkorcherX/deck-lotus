@@ -1,6 +1,7 @@
 import api from '../services/api.js';
 import { showLoading, hideLoading, formatMana, showToast } from '../utils/ui.js';
 import { cmcColor, manaGradient } from '../utils/theme.js';
+import { renderTypeBreakdown } from './typeBreakdown.js';
 
 // Board of a shared-deck card (board_type authoritative; is_sideboard is legacy).
 const sharedBoardOf = (c) => c.board_type || (c.is_sideboard ? 'sideboard' : 'mainboard');
@@ -9,6 +10,7 @@ const isSharedSideboard = (c) => sharedBoardOf(c) === 'sideboard';
 
 
 let sharedDeck = null;
+const openTypes = new Set(); // Card types expanded in the stats panel
 let isAuthenticated = false;
 
 export function setupSharedDeck() {
@@ -212,31 +214,6 @@ function renderSharedDeckStats() {
     total_cards: manaCurve[cmc]
   })).sort((a, b) => a.cmc - b.cmc);
 
-  // Calculate type distribution
-  const typeDistribution = {};
-  sharedDeck.cards.filter(isSharedMainboard).forEach(card => {
-    const typeLine = card.type_line || '';
-    let type = 'Other';
-
-    if (typeLine.includes('Creature')) type = 'Creature';
-    else if (typeLine.includes('Instant')) type = 'Instant';
-    else if (typeLine.includes('Sorcery')) type = 'Sorcery';
-    else if (typeLine.includes('Enchantment')) type = 'Enchantment';
-    else if (typeLine.includes('Artifact')) type = 'Artifact';
-    else if (typeLine.includes('Planeswalker')) type = 'Planeswalker';
-    else if (typeLine.includes('Land')) type = 'Land';
-
-    if (!typeDistribution[type]) {
-      typeDistribution[type] = 0;
-    }
-    typeDistribution[type] += card.quantity;
-  });
-
-  const typeDistributionArray = Object.keys(typeDistribution).map(type => ({
-    type,
-    total_cards: typeDistribution[type]
-  }));
-
   // Calculate color distribution
   const colorDistribution = {};
   sharedDeck.cards.filter(isSharedMainboard).forEach(card => {
@@ -255,7 +232,6 @@ function renderSharedDeckStats() {
   // Render stats
   renderStats({
     manaCurve: manaCurveArray,
-    typeDistribution: typeDistributionArray,
     colorDistribution: colorDistributionArray
   });
 }
@@ -285,23 +261,11 @@ function renderStats(stats) {
     `;
   }
 
-  // Render type distribution
-  const typeDistribution = document.getElementById('shared-type-distribution');
-  const totalTypeCards = stats.typeDistribution.reduce((sum, item) => sum + item.total_cards, 0);
-
-  typeDistribution.innerHTML = `
-    <div class="type-list">
-      ${stats.typeDistribution.map(item => {
-        const percentage = totalTypeCards > 0 ? ((item.total_cards / totalTypeCards) * 100).toFixed(1) : 0;
-        return `
-          <div class="type-list-item">
-            <span class="type-name">${item.type}</span>
-            <span class="type-stats">${item.total_cards} (${percentage}%)</span>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
+  renderTypeBreakdown(
+    document.getElementById('shared-type-distribution'),
+    sharedDeck.cards.filter(isSharedMainboard),
+    { open: openTypes }
+  );
 
   // Render color distribution
   const colorDistribution = document.getElementById('shared-color-distribution');

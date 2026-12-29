@@ -2456,6 +2456,60 @@ button.btn-icon.active {
   color: var(--text-secondary);
 }
 
+/* A type opened up: average cost, then a bar per mana cost. */
+summary.type-list-item {
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+}
+summary.type-list-item::-webkit-details-marker { display: none; }
+summary.type-list-item .type-name { flex: 1; }
+.type-caret { color: var(--text-secondary); transition: transform 0.15s; }
+.type-group[open] .type-caret { transform: rotate(90deg); }
+.type-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.6rem 0.75rem 0.25rem;
+  font-size: 0.85rem;
+}
+.type-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1rem;
+  margin-bottom: 0.35rem;
+  color: var(--text-secondary);
+}
+.type-facts strong { color: var(--text); }
+.type-cost-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.2rem 0.4rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+button.type-cost-row { cursor: pointer; }
+button.type-cost-row:hover { background: var(--bg-tertiary); }
+.type-cost-row.filtered { background: var(--bg-tertiary); box-shadow: inset 0 0 0 1px var(--primary); }
+.type-cost-value {
+  flex: none;
+  min-width: 1.5rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  color: white;
+  font-weight: 600;
+  text-align: center;
+  text-shadow: 0 1px 2px rgb(var(--scrim-rgb) / 0.5);
+}
+.type-cost-track { flex: 1; height: 8px; border-radius: 4px; background: var(--bg-tertiary); overflow: hidden; }
+.type-cost-fill { display: block; height: 100%; border-radius: 4px; }
+.type-cost-count { min-width: 1.5rem; text-align: right; font-weight: 600; }
+
 /* Enhanced Chart Bars */
 .chart-bar-container {
   display: flex;

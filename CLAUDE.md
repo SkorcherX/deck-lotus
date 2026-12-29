@@ -722,3 +722,8 @@ taken on GitHub — only do it when explicitly asked.
   Windows PC with a touchscreen or pen reports touch points while used with a
   mouse, and that check silently hid the preview there. Decide per event from
   `pointerType` (`isHoverPointer`).
+- The deck stats' Card Types rows (`src/shared/typeBreakdown.js`, drawn by
+  `client/src/components/typeBreakdown.js` on the deck and shared-deck pages)
+  are counted from the cards on the page, not from `/api/decks/:id/stats`, and
+  group by the deck list's own order so the two agree. `actualManaValue` there
+  is the one mana-value rule for the stats panel and its filters.
