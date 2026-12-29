@@ -170,7 +170,10 @@ function tradeCard(trade) {
     actions.push(`<button class="btn btn-primary btn-sm trade-give" data-id="${trade.id}" title="Hand over what they asked for and take nothing back">Give for free</button>`);
     actions.push(`<button class="btn btn-secondary btn-sm trade-counter" data-id="${trade.id}" title="Pick something of theirs in return, or keep some of the cards">Ask for something back</button>`);
   }
-  if (trade.canAccept) {
+  // Asked to hand cards over for nothing: a yes or a no, so say "Give".
+  if (trade.canAccept && !trade.receiving.length) {
+    actions.push(`<button class="btn btn-primary btn-sm trade-give" data-id="${trade.id}">Give</button>`);
+  } else if (trade.canAccept) {
     actions.push(`<button class="btn btn-primary btn-sm trade-accept" data-id="${trade.id}">Accept</button>`);
   }
   if (trade.canDecline) {
@@ -191,9 +194,10 @@ function tradeCard(trade) {
   // Whoever started it offered something only if cards of theirs are in it;
   // otherwise they asked.
   const verb = (trade.viewerIsProposer ? trade.giving : trade.receiving).length ? 'offered' : 'asked';
-  const heading = trade.viewerIsProposer
+  const wanted = verb === 'offered' ? '' : trade.needsCounter ? ' for a trade' : ' for cards to keep';
+  const heading = (trade.viewerIsProposer
     ? `You ${verb} ${escapeHtml(trade.counterpartyName)}`
-    : `${escapeHtml(trade.counterpartyName)} ${verb} you`;
+    : `${escapeHtml(trade.counterpartyName)} ${verb} you`) + wanted;
 
   return `
     <div class="settings-section" style="padding:1rem;">
@@ -346,7 +350,8 @@ async function respond(tradeId, action) {
 /**
  * Hand over what was asked for, with nothing coming back. This finishes the
  * trade, so it gets the same one confirmation accepting does, naming any of
- * your own decks it would leave short.
+ * your own decks it would leave short. Serves both a request to keep, which is
+ * already a whole trade to accept, and a request to trade answered for free.
  */
 async function giveRequested(trade, declinedIds = []) {
   const items = trade.giving.filter((item) => !declinedIds.includes(item.id));
@@ -373,7 +378,8 @@ async function giveRequested(trade, declinedIds = []) {
     if (!ok) return false;
 
     showLoading();
-    await api.giveTrade(trade.id, declinedIds);
+    if (trade.canAccept) await api.acceptTrade(trade.id);
+    else await api.giveTrade(trade.id, declinedIds);
     await loadTrades();
     window.dispatchEvent(new CustomEvent('trades:changed'));
     hideLoading();

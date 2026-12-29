@@ -1,10 +1,11 @@
 /**
- * "Ask to borrow or trade" — a dialog for one card another user holds.
+ * A dialog for asking after one card another user holds: to keep it, borrow
+ * it, or trade for it.
  *
- * Sends the same requests the trade shop does (a loan request, or a shopping
- * request the owner answers by giving the card, or by picking something of
- * yours in return), so nothing moves
- * until the owner agrees. Owners and copies are read fresh when it opens: a
+ * All three are requests the app already has. Keep is a complete one-way trade
+ * the owner accepts or declines; borrow is a loan request; trade is a shopping
+ * request the owner answers by picking something of yours. Nothing moves until
+ * the owner agrees. Owners and copies are read fresh when it opens: a
  * page can sit open long enough for a copy to be lent to somebody else.
  */
 import api from '../services/api.js';
@@ -15,6 +16,30 @@ function escapeHtml(value) {
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
   ));
 }
+
+const KINDS = {
+  keep: {
+    label: 'Request to keep',
+    hint: 'It becomes yours for good. They give it or decline, and get nothing back.',
+    page: 'trades',
+    sent: (owner, card) => `Asked ${owner} if you can keep ${card}`,
+    send: (userId, item, note) => api.createTrade(userId, [{ ...item, direction: 'receive' }], note),
+  },
+  borrow: {
+    label: 'Request to borrow',
+    hint: 'It stays theirs, and you give it back.',
+    page: 'loans',
+    sent: (owner, card) => `Asked ${owner} to lend you ${card}`,
+    send: (userId, item, note) => api.requestLoans(userId, [item], note),
+  },
+  trade: {
+    label: 'Request to trade',
+    hint: 'They pick something of yours in return, then you accept or decline.',
+    page: 'trades',
+    sent: (owner, card) => `Asked ${owner} to trade ${card}. They will pick what they want from yours`,
+    send: (userId, item, note) => api.createTradeRequest(userId, [item], note),
+  },
+};
 
 /** `ownerId` starts on that person's copy; without it, the first one listed. */
 export async function askOwner({ cardId, cardName, ownerId = null }) {
@@ -54,14 +79,20 @@ export async function askOwner({ cardId, cardName, ownerId = null }) {
             </span>
           </label>`).join('')}
       </div>
+      <div class="edhrec-deck-list" role="radiogroup" aria-label="Kind of request">
+        ${Object.entries(KINDS).map(([kind, { label, hint }], i) => `
+          <label class="edhrec-deck-option">
+            <input type="radio" name="ask-kind" value="${kind}" ${i === 0 ? 'checked' : ''}>
+            <span><strong>${label}</strong><span class="edhrec-muted">${hint}</span></span>
+          </label>`).join('')}
+      </div>
       <div class="ask-owner-fields">
         <label>How many <input type="number" data-field="quantity" min="1" value="1" /></label>
         <label>Note <input type="text" data-field="note" maxlength="200" placeholder="Optional" /></label>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" data-act="cancel">Cancel</button>
-        <button type="button" class="btn btn-secondary" data-act="trade" title="Yours to keep. They can give it to you, or pick something of yours in return">Ask to keep</button>
-        <button type="button" class="btn btn-primary" data-act="borrow" title="It stays theirs, and you give it back">Ask to borrow</button>
+        <button type="button" class="btn btn-primary" data-act="send">Send request</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -78,23 +109,21 @@ export async function askOwner({ cardId, cardName, ownerId = null }) {
     document.removeEventListener('keydown', onKey);
   };
 
-  const send = async (kind) => {
+  const send = async () => {
     if (!quantity.reportValidity()) return;
     const copy = chosen();
-    const items = [{ printingId: copy.printing_id, isFoil: !!copy.is_foil, quantity: Number(quantity.value) || 1 }];
+    const kind = KINDS[overlay.querySelector('[name="ask-kind"]:checked').value];
+    const item = { printingId: copy.printing_id, isFoil: !!copy.is_foil, quantity: Number(quantity.value) || 1 };
     const note = overlay.querySelector('[data-field="note"]').value.trim() || null;
     const buttons = overlay.querySelectorAll('[data-act]');
     buttons.forEach((b) => { b.disabled = true; });
     try {
-      if (kind === 'borrow') await api.requestLoans(copy.userId, items, note);
-      else await api.createTradeRequest(copy.userId, items, note);
+      await kind.send(copy.userId, item, note);
       close();
-      const page = kind === 'borrow' ? 'loans' : 'trades';
+      const { page } = kind;
       window.dispatchEvent(new CustomEvent(`${page}:changed`));
       showToast(
-        kind === 'borrow'
-          ? `Asked ${copy.username} to lend you ${cardName}`
-          : `Asked ${copy.username} for ${cardName}. They can give it to you, or pick something of yours in return`,
+        kind.sent(copy.username, cardName),
         'success', 6000,
         { action: { label: `View ${page}`, onClick: () => window.dispatchEvent(new CustomEvent('navigate', { detail: { page } })) } }
       );
@@ -108,7 +137,7 @@ export async function askOwner({ cardId, cardName, ownerId = null }) {
   overlay.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'cancel' || e.target === overlay) close();
-    else if (act) send(act);
+    else if (act === 'send') send();
   });
   document.addEventListener('keydown', onKey);
   syncMax();

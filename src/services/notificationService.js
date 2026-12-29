@@ -124,6 +124,18 @@ async function push(notice) {
  * they are the one who has to act on it.
  */
 export async function sendTradeProposed(trade) {
+  // A request to keep: one way, with nothing offered for it.
+  if (trade.giving.length === 0) {
+    await push({
+      title: `${trade.fromUsername} is asking ${trade.toUsername} for a card`,
+      message:
+        `${trade.fromUsername} would like to keep ${summarise(trade.receiving)}, with nothing in return.` +
+        ` ${trade.toUsername} can give or decline on the Trades page.`,
+      tags: 'gift,card_index',
+    });
+    return;
+  }
+
   await push({
     title: `Trade from ${trade.fromUsername}`,
     message:

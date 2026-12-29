@@ -103,7 +103,10 @@ taken on GitHub — only do it when explicitly asked.
   A shopping request can also be answered with nothing back: `giveTrade`
   (`POST /api/trades/:id/give`, "Give for free") completes it at once through
   `acceptTrade`, with no second acceptance, because the initiator already
-  chose those exact cards. Debts between people are deliberately not tracked;
+  chose those exact cards. The EDHREC dialog (`askOwner.js`) offers three
+  kinds: keep (`createTrade` with only `receive` items, so the owner gives or
+  declines and cannot counter), borrow (a loan) and trade (a shopping
+  request). Debts between people are deliberately not tracked;
   the note is where "for the $10" goes.
 - A trade that leaves a deck short writes a `deck_card_disruptions` row instead
   of editing the deck. The deck is shown exactly as listed until its owner
@@ -550,7 +553,7 @@ taken on GitHub — only do it when explicitly asked.
   the caller has no free copy; their count is `getOtherOwners`' (deck copies
   taken off), and it does not change what goes to the shopping list.
   A badge with a copy to spare opens `client/src/utils/askOwner.js`, which
-  sends the trade shop's own loan or trade request for that one printing.
+  sends a keep, borrow or trade request for that one printing.
   "New idea deck"
   imports the picks with the commander on top and sets status `idea`, so it
   never contests a real deck's cards.

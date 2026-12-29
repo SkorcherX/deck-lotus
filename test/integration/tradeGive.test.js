@@ -15,7 +15,7 @@ process.env.JWT_SECRET ||= 'test-only-secret-'.padEnd(48, 'x');
 const { runMigrations } = await import('../../src/db/index.js');
 const { default: db } = await import('../../src/db/connection.js');
 const {
-  createTradeRequest, giveTrade, getTradeById, getDisruptions, countPendingIncoming,
+  createTrade, createTradeRequest, acceptTrade, declineTrade, giveTrade, getTradeById, getDisruptions, countPendingIncoming,
 } = await import('../../src/services/tradeService.js');
 
 let asker, owner, bolt, brainstorm;
@@ -96,6 +96,21 @@ test('a give that cannot go through leaves the request open', () => {
   assert.throws(() => giveTrade(request.id, owner), /only 0 copies left/);
   assert.equal(getTradeById(request.id, owner).canCounter, true);
   assert.equal(rows(asker, bolt).length, 0);
+});
+
+test('a request to keep is a plain yes or no for the owner', () => {
+  const keep = () => createTrade(asker, owner, [{ printingId: bolt, quantity: 1, direction: 'receive' }]);
+
+  const refused = keep();
+  const seen = getTradeById(refused.id, owner);
+  assert.deepEqual([seen.canAccept, seen.canDecline, seen.canCounter], [true, true, false]);
+  assert.throws(() => acceptTrade(refused.id, asker), /not waiting on you/);
+  declineTrade(refused.id, owner);
+  assert.equal(rows(asker, bolt).length, 0);
+
+  acceptTrade(keep().id, owner);
+  assert.equal(rows(asker, bolt).length, 1);
+  assert.equal(rows(owner, bolt).filter((r) => r.is_foil === 0).length, 0);
 });
 
 test('a deck that listed the given card is told', () => {
