@@ -18,11 +18,18 @@ import { TYPES, typeOf } from '../../../src/shared/pullLayout.js';
  * Cards are shown in sections by type, filed the way the pull list files them
  * (pullLayout.js: Creature wins, so an Artifact Creature is a creature), and
  * sorted within each section. Hovering a name shows the card.
+ *
+ * Comparing with a deck marks the recommendations it already lists. That is a
+ * filter of its own beside the ownership ones, because "not in my deck, and I
+ * have a free copy" is the question it is there to answer.
  */
 
 let state = {
   data: null, query: '', filter: 'all', category: 'all', rarity: 'all',
   sort: 'inclusion', desc: true, grouped: true, picked: new Set(),
+  // The deck being compared with: { id, name, commander, listed, maybe }, the
+  // last two being Sets of card ids. inDeck narrows to 'in' or 'out' of it.
+  deck: null, inDeck: 'all',
 };
 
 const RARITY_RANK = { common: 1, uncommon: 2, rare: 3, mythic: 4, special: 5 };
@@ -91,13 +98,18 @@ const FILTERS = {
   missing: (c) => c.matched && c.owned === 0 && !c.isBasic,
 };
 
+/** Main deck or sideboard. A maybeboard card is only being considered. */
+const isInDeck = (c) => !!state.deck?.listed.has(c.cardId);
+
+const DECK_FILTERS = { all: () => true, in: isInDeck, out: (c) => !isInDeck(c) };
+
 function visibleCards() {
   const { data, filter, category, rarity, sort, desc } = state;
   if (!data) return [];
   const inCategory = category === 'all'
     ? null
     : new Set(data.categories.find((c) => c.tag === category)?.names || []);
-  const rows = data.cards.filter((c) => FILTERS[filter](c) && withinRarity(c, rarity) && (!inCategory || inCategory.has(c.name)));
+  const rows = data.cards.filter((c) => FILTERS[filter](c) && DECK_FILTERS[state.inDeck](c) && withinRarity(c, rarity) && (!inCategory || inCategory.has(c.name)));
   const value = (SORTS[sort] || SORTS.inclusion).value;
   const dir = desc ? -1 : 1;
   // Ties fall back to inclusion, then name, so equal mana values still read
@@ -139,13 +151,37 @@ function sortHeader(key, text, cls = '', title = '') {
   return `<th class="${cls} edhrec-sortable${on ? ' sorted' : ''}" data-sort="${key}"${title ? ` title="${escapeHtml(title)}"` : ''} aria-sort="${sort}">${text}${arrow}</th>`;
 }
 
+function deckBadge(c) {
+  if (isInDeck(c)) return ` <span class="edhrec-in-deck" title="${escapeHtml(`Already in ${state.deck.name}`)}"><i class="ph ph-cards"></i> In deck</span>`;
+  if (state.deck?.maybe.has(c.cardId)) return ` <span class="edhrec-in-deck edhrec-in-maybe" title="${escapeHtml(`On the maybeboard of ${state.deck.name}`)}">Maybeboard</span>`;
+  return '';
+}
+
+/** What the chosen deck already has, and the filter for it. */
+function deckBar() {
+  const { deck, data } = state;
+  if (!deck) return '';
+  const total = data.cards.length;
+  const has = data.cards.filter(isInDeck).length;
+  const other = deck.commander && deck.commander !== data.commander.name;
+  return `
+    <div class="edhrec-deck-bar">
+      <span><strong>${escapeHtml(deck.name)}</strong> already has ${has} of these ${total} cards</span>
+      <div class="edhrec-chips" role="group" aria-label="Filter by deck">
+        ${[['all', 'All'], ['in', `In deck (${has})`], ['out', `Not in deck (${total - has})`]].map(([key, label]) => `
+          <button type="button" class="btn btn-sm ${state.inDeck === key ? 'btn-primary' : 'btn-secondary'}" data-in-deck="${key}" aria-pressed="${state.inDeck === key}">${label}</button>`).join('')}
+      </div>
+      ${other ? `<button type="button" class="btn btn-sm btn-secondary" data-action="deck-commander">Look up ${escapeHtml(deck.commander)}</button>` : ''}
+    </div>`;
+}
+
 function rowHtml(c) {
   return `
     <tr class="${FILTERS.owned(c) ? 'edhrec-row-owned' : ''}">
       <td><input type="checkbox" data-pick="${escapeHtml(c.name)}" ${state.picked.has(c.name) ? 'checked' : ''} /></td>
       <td>${c.cardId
         ? `<a href="#" class="edhrec-card" data-card-id="${c.cardId}" data-image="${escapeHtml(c.imageUrl || '')}">${escapeHtml(c.name)}</a>`
-        : escapeHtml(c.name)}</td>
+        : escapeHtml(c.name)}${deckBadge(c)}</td>
       <td class="num">${c.cmc ?? ''}</td>
       <td class="edhrec-center">${rarityCell(c)}</td>
       <td class="edhrec-muted">${escapeHtml(c.category)}</td>
@@ -236,6 +272,8 @@ function render() {
       <div class="sealed-stat"><span>Missing</span><strong>${s.missing}</strong></div>
       <div class="sealed-stat" title="Cheapest TCGplayer printing of each missing card, basics left out"><span>Missing cost</span><strong>${money(s.missingCost)}</strong></div>
     </div>
+
+    ${deckBar()}
 
     <div class="edhrec-controls">
       <div class="edhrec-chips">
@@ -336,6 +374,68 @@ async function lookup(query, refresh = false) {
   } finally {
     hideLoading();
   }
+}
+
+// Choosing another deck while one is loading: only the last choice counts.
+let deckSeq = 0;
+
+/** Compare with this deck, or with none. Read fresh, as decks change elsewhere. */
+async function compareWith(deckId) {
+  const seq = ++deckSeq;
+  if (!deckId) {
+    state.deck = null;
+    state.inDeck = 'all';
+    render();
+    return;
+  }
+  try {
+    const { deck } = await api.getDeck(deckId);
+    if (seq !== deckSeq) return;
+    const boardOf = (c) => c.board_type || (c.is_sideboard ? 'sideboard' : 'mainboard');
+    const ids = (keep) => new Set(deck.cards.filter((c) => keep(boardOf(c))).map((c) => c.card_id));
+    state.deck = {
+      id: deck.id,
+      name: deck.name,
+      commander: deck.cards.find((c) => c.is_commander && boardOf(c) === 'mainboard')?.name || null,
+      listed: ids((board) => board !== 'maybeboard'),
+      maybe: ids((board) => board === 'maybeboard'),
+    };
+    render();
+  } catch (error) {
+    if (seq !== deckSeq) return;
+    state.deck = null;
+    state.inDeck = 'all';
+    document.getElementById('edhrec-compare-deck').value = '';
+    render();
+    showToast(error.message || 'Could not load that deck', 'error');
+  }
+}
+
+function lookupDeckCommander() {
+  const name = state.deck?.commander;
+  if (!name) return;
+  document.getElementById('edhrec-form').q.value = name;
+  lookup(name);
+}
+
+/** Fill the deck list, keeping the current choice if that deck still exists. */
+async function loadCompareDecks() {
+  const select = document.getElementById('edhrec-compare-deck');
+  let decks;
+  try {
+    ({ decks = [] } = await api.getDecks());
+  } catch {
+    return; // The lookup still works without a deck to compare with.
+  }
+  const sorted = [...decks].sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)
+    || String(a.name).localeCompare(String(b.name)));
+  select.innerHTML = '<option value="">None</option>' + sorted.map((d) => {
+    const about = [STATUS_LABEL[d.status], d.commander_name !== d.name && d.commander_name].filter(Boolean).join(', ');
+    return `<option value="${d.id}">${escapeHtml(d.name)}${about ? ` (${escapeHtml(about)})` : ''}</option>`;
+  }).join('');
+  const kept = decks.some((d) => d.id === state.deck?.id) ? state.deck.id : '';
+  select.value = String(kept);
+  if (state.deck) await compareWith(kept);
 }
 
 function pickedNames() {
@@ -479,8 +579,8 @@ function editedAgo(stamp) {
   return days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
-/** Pick one of the user's decks; resolves to its id, or null if cancelled. */
-function chooseDeck(decks, commander, count) {
+/** Pick one of the user's decks, starting on `preferId`; resolves to its id, or null if cancelled. */
+function chooseDeck(decks, commander, count, preferId = null) {
   return new Promise((resolve) => {
     const same = (d) => commander && d.commander_name === commander;
     // Same commander first, and among those the one edited most recently:
@@ -492,7 +592,7 @@ function chooseDeck(decks, commander, count) {
       || (same(a) && same(b) ? String(b.updated_at || '').localeCompare(String(a.updated_at || '')) : 0)
       || (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)
       || String(a.name).localeCompare(String(b.name)));
-    const preselect = sorted[0]?.id;
+    const preselect = (sorted.find((d) => d.id === preferId) || sorted[0])?.id;
 
     const overlay = document.createElement('div');
     overlay.className = 'modal';
@@ -546,12 +646,13 @@ async function addToDeck() {
   }
   if (!decks.length) return showToast('You have no decks yet — use "New idea deck" instead', 'info');
 
-  const deckId = await chooseDeck(decks, state.data.commander.name, names.length);
+  const deckId = await chooseDeck(decks, state.data.commander.name, names.length, state.deck?.id);
   if (!deckId) return;
 
   showLoading();
   try {
     const result = await api.addEdhrecCardsToDeck(deckId, names);
+    if (state.deck?.id === deckId) compareWith(deckId);
     const notes = [];
     if (result.skipped?.length) notes.push(`${result.skipped.length} already in it`);
     if (result.unresolved?.length) notes.push(`${result.unresolved.length} not found`);
@@ -675,9 +776,18 @@ export function setupEdhrec() {
   });
   setupSuggestions(form);
 
+  document.getElementById('edhrec-compare-deck').addEventListener('change', async (e) => {
+    await compareWith(Number(e.target.value) || null);
+    // Nothing looked up yet: the deck's own commander is what they came for.
+    if (!state.data) lookupDeckCommander();
+  });
+
   result.addEventListener('click', (e) => {
     const filter = e.target.closest('[data-filter]');
     if (filter) { state.filter = filter.dataset.filter; render(); return; }
+
+    const inDeck = e.target.closest('[data-in-deck]');
+    if (inDeck) { state.inDeck = inDeck.dataset.inDeck; render(); return; }
 
     const card = e.target.closest('.edhrec-card');
     if (card) {
@@ -700,6 +810,7 @@ export function setupEdhrec() {
     const action = e.target.closest('[data-action]')?.dataset.action;
     if (action === 'refresh') lookup(state.query, true);
     else if (action === 'direction') { state.desc = !state.desc; render(); }
+    else if (action === 'deck-commander') lookupDeckCommander();
     else if (action === 'shopping') addToShopping();
     else if (action === 'wishlist') addToWishlist(e.target.closest('[data-action]'));
     else if (action === 'deck') createDeck();
@@ -753,6 +864,7 @@ export function setupEdhrec() {
 
   window.addEventListener('page:edhrec', () => {
     render();
+    loadCompareDecks();
     form.q.focus();
   });
 }

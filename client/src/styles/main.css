@@ -9868,6 +9868,14 @@ body.pull-list-open { overflow: hidden; }
   flex: 1 1 auto; min-width: 0; padding: 0.45rem 0.6rem; background: var(--bg-tertiary); color: var(--text);
   border: 1px solid var(--border-color); border-radius: 6px;
 }
+.edhrec-compare { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary); }
+.edhrec-compare select {
+  min-width: 0; max-width: 100%; padding: 0.45rem 0.6rem; background: var(--bg-tertiary); color: var(--text);
+  border: 1px solid var(--border-color); border-radius: 6px;
+}
+.edhrec-deck-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0.75rem 0; padding: 0.6rem 0.75rem; border-left: 3px solid var(--primary); background: var(--bg-secondary); border-radius: 6px; font-size: 0.9rem; }
+.edhrec-in-deck { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.4rem; padding: 0.05rem 0.4rem; border: 1px solid var(--primary); border-radius: 999px; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.edhrec-in-maybe { border-style: dashed; border-color: var(--border-strong); color: var(--text-secondary); }
 .edhrec-deck-picker { text-align: left; }
 .edhrec-deck-list { display: flex; flex-direction: column; gap: 0.35rem; max-height: 50vh; overflow-y: auto; margin: 0.75rem 0; }
 .edhrec-deck-option { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }

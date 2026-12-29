@@ -727,3 +727,8 @@ taken on GitHub — only do it when explicitly asked.
   are counted from the cards on the page, not from `/api/decks/:id/stats`, and
   group by the deck list's own order so the two agree. `actualManaValue` there
   is the one mana-value rule for the stats panel and its filters.
+- EDHREC "Compare with deck" is worked out in the page (`compareWith` in
+  `client/src/components/edhrec.js`) by card id from the ordinary deck
+  endpoint, so any printing counts. Main and sideboard are "In deck", matching
+  what "Add to deck" skips; maybeboard is marked separately and still counts
+  as not in it.
