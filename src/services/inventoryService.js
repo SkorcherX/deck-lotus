@@ -2048,8 +2048,11 @@ const AVAILABILITY_CTE = `
       b.borrowed_from,
       CASE WHEN ${IS_BASIC_LAND} THEN 1 ELSE 0 END AS is_basic_land
     FROM keys k
-    JOIN printings p ON p.id = k.printing_id
-    JOIN cards c ON c.id = p.card_id
+    -- CROSS JOIN pins the join order: start from the collection. Left to choose,
+    -- SQLite may walk every card in name order to save a sort, scanning the whole
+    -- collection for each one, which takes minutes and blocks the server.
+    CROSS JOIN printings p ON p.id = k.printing_id
+    CROSS JOIN cards c ON c.id = p.card_id
     -- Summed across conditions: joined raw, a printing held at two grades came
     -- back as two rows, each charged with every deck and loan.
     LEFT JOIN (
