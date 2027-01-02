@@ -825,8 +825,8 @@
                             </div>
                         </div>
 
-                            <div style="padding: 0.75rem; display: flex; gap: 0.5rem; align-items: center;">
-                              <div style="position: relative; flex: 1; min-width: 0;">
+                            <div style="padding: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+                              <div style="position: relative; flex: 1 1 12rem; min-width: 0;">
                                 <input
                                     type="text"
                                     id="deck-filter-search"
@@ -851,6 +851,12 @@
                                     <option value="mythic">Mythic</option>
                                     <option value="special">Special</option>
                                     <option value="bonus">Bonus</option>
+                                </select>
+                                <select autocomplete="off" id="deck-list-sort" class="filter-select" aria-label="Sort cards in deck" title="Default sorts cards by mana value, or by price in pricing mode" style="width: auto;">
+                                    <option value="default">Default order</option>
+                                    <option value="cards">Cards A–Z</option>
+                                    <option value="groups">Groups A–Z</option>
+                                    <option value="both">Groups and cards A–Z</option>
                                 </select>
                             </div>
                             <div id="mainboard" class="deck-list active"></div>

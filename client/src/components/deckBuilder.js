@@ -43,6 +43,11 @@ let exampleHand = []; // Current example hand
 let activeTab = 'mainboard'; // Track which tab is currently active ('mainboard', 'sideboard', or 'maybeboard')
 let pricingMode = false; // Track if pricing mode is enabled
 let setGroupMode = false; // Track if set grouping mode is enabled
+// How the deck list is ordered: 'default' (fixed type order, cards by mana
+// value, or by price in pricing mode), 'cards', 'groups' or 'both' for A–Z.
+const DECK_LIST_SORT_KEY = 'deckListSort';
+let deckListSort = 'default';
+try { deckListSort = localStorage.getItem(DECK_LIST_SORT_KEY) || 'default'; } catch { /* storage blocked */ }
 let currentPriceData = null; // Store current price data for cards
 let lastRules = null; // Last format-rules check, shared by the rules and guidance panels
 let optimizerState = {
@@ -164,6 +169,15 @@ export function setupDeckBuilder() {
     deckFilterRarity = e.target.value;
     renderDeckCards();
     if (currentDeck) renderRarityBreakdown(currentDeck.cards.filter(isMainboardCard));
+  });
+
+  const deckSort = document.getElementById('deck-list-sort');
+  if (![...deckSort.options].some((option) => option.value === deckListSort)) deckListSort = 'default';
+  deckSort.value = deckListSort;
+  deckSort.addEventListener('change', () => {
+    deckListSort = deckSort.value;
+    try { localStorage.setItem(DECK_LIST_SORT_KEY, deckListSort); } catch { /* storage blocked */ }
+    renderDeckCards();
   });
 
   deckFilterClear.addEventListener('click', () => {
@@ -1144,6 +1158,14 @@ function renderCardsList(cards) {
     });
   }
 
+  if (deckListSort === 'groups' || deckListSort === 'both') {
+    // "Other" is the leftovers, so it stays last whatever the order.
+    const groupName = (key) => (setGroupMode ? grouped[key].setName : key);
+    groupOrder = groupOrder
+      .filter((key) => grouped[key])
+      .sort((a, b) => (a === 'Other') - (b === 'Other') || groupName(a).localeCompare(groupName(b)));
+  }
+
   // Render grouped cards
   let html = '';
 
@@ -1173,9 +1195,12 @@ function renderCardsList(cards) {
         headerLabel = pluralType;
       }
 
-      // Sort cards by price if pricing mode is on, otherwise keep as-is
+      // A chosen A–Z order wins; otherwise by price in pricing mode, or as
+      // the server sent them (mana value, then name)
       let cardsToRender = group.cards;
-      if (pricingMode && currentPriceData?.cardPrices) {
+      if (deckListSort === 'cards' || deckListSort === 'both') {
+        cardsToRender = [...group.cards].sort((a, b) => a.name.localeCompare(b.name));
+      } else if (pricingMode && currentPriceData?.cardPrices) {
         cardsToRender = [...group.cards].sort((a, b) => {
           const priceA = currentPriceData.cardPrices[a.deck_card_id] || 0;
           const priceB = currentPriceData.cardPrices[b.deck_card_id] || 0;
