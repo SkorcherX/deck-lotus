@@ -44,6 +44,7 @@ let filters = {
   availability: 'all',
   commander: 'all',
   condition: 'all',
+  language: 'all',
   rarities: [],
   cmcMin: null,
   cmcMax: null,
@@ -175,6 +176,13 @@ function setupFilterListeners() {
       loadInventoryData();
     });
   }
+
+  // Language; the options are filled by renderLanguageOptions
+  document.getElementById('inventory-language')?.addEventListener('change', (e) => {
+    filters.language = e.target.value;
+    currentPage = 1;
+    loadInventoryData();
+  });
 
   // Copies: at least N owned. Picking "5+" also sorts by quantity, since the
   // question it answers is "what have I got too many of".
@@ -2143,6 +2151,15 @@ async function loadInventoryData({ append = false } = {}) {
       return;
     }
 
+    // The language being filtered on may have just left the collection (or the
+    // admin switched to a user without it): drop the filter and load again.
+    if (!renderLanguageOptions(statsResult.languages)) {
+      loadingMore = false;
+      currentPage = 1;
+      await loadInventoryData();
+      return;
+    }
+
     const newCards = inventoryResult.cards || [];
 
     if (append && inventoryData) {
@@ -2189,6 +2206,33 @@ async function loadInventoryData({ append = false } = {}) {
   }
 }
 
+/**
+ * Offer only the languages the viewed collection holds. They arrive with the
+ * stats on every load, so adding or removing a card keeps the list current.
+ * Returns false when the picked language is no longer there and was reset.
+ */
+function renderLanguageOptions(languages = []) {
+  const select = document.getElementById('inventory-language');
+  if (!select) return true;
+
+  const foreign = languages.filter((language) => language !== 'English');
+  const options = [
+    ['all', 'Any Language'],
+    // With a single other language this would only repeat it.
+    ...(foreign.length > 1 ? [['foreign', 'Any Non-English']] : []),
+    ...languages.map((language) => [language, language]),
+  ];
+
+  const stillThere = options.some(([value]) => value === filters.language);
+  if (!stillThere) filters.language = 'all';
+
+  select.innerHTML = options
+    .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`)
+    .join('');
+  select.value = filters.language;
+  return stillThere;
+}
+
 // How many cards the filters matched. Says so plainly against the collection
 // total when anything is filtering, so a small number reads as "the filter is
 // narrow" rather than "the collection is small".
@@ -2221,6 +2265,7 @@ function hasActiveFilters() {
     filters.availability !== 'all' ||
     filters.commander !== 'all' ||
     filters.condition !== 'all' ||
+    filters.language !== 'all' ||
     filters.rarities.length > 0 ||
     filters.cmcMin !== null ||
     filters.cmcMax !== null ||

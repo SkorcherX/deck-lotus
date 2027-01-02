@@ -732,3 +732,10 @@ taken on GitHub — only do it when explicitly asked.
   endpoint, so any printing counts. Main and sideboard are "In deck", matching
   what "Add to deck" skips; maybeboard is marked separately and still counts
   as not in it.
+- The Collection page's language filter offers only languages owned:
+  `getOwnedLanguages` travels with `getInventoryStats`, so it follows every
+  add, removal and admin user switch. Language belongs to the **printing**
+  (`printings.language`, MTGJSON's name for it; the old `'en'` default reads
+  as English through `PRINTING_LANGUAGE`). Nothing records the language of an
+  owned copy, so a German copy of a card MTGJSON lists only in English counts
+  as English.

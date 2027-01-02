@@ -630,6 +630,7 @@ class ApiClient {
     if (filters.availability) params.append('availability', filters.availability);
     if (filters.commander) params.append('commander', filters.commander);
     if (filters.condition && filters.condition !== 'all') params.append('condition', filters.condition);
+    if (filters.language && filters.language !== 'all') params.append('language', filters.language);
     if (filters.rarities?.length) params.append('rarity', filters.rarities.join(','));
     else if (filters.rarity && filters.rarity !== 'all') params.append('rarity', filters.rarity);
     if (filters.cmcMin != null) params.append('cmcMin', filters.cmcMin);
@@ -670,6 +671,7 @@ class ApiClient {
     if (filters.availability) params.append('availability', filters.availability);
     if (filters.commander) params.append('commander', filters.commander);
     if (filters.condition && filters.condition !== 'all') params.append('condition', filters.condition);
+    if (filters.language && filters.language !== 'all') params.append('language', filters.language);
     if (filters.rarities?.length) params.append('rarity', filters.rarities.join(','));
     else if (filters.rarity && filters.rarity !== 'all') params.append('rarity', filters.rarity);
     if (filters.cmcMin != null) params.append('cmcMin', filters.cmcMin);

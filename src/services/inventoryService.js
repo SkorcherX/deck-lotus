@@ -152,6 +152,24 @@ export function getCardCollectionCounts(userId, cardIds) {
   }]));
 }
 
+// A printing's language, with the column's old 'en' default (and a blank) read
+// as the 'English' MTGJSON writes, so the two never show as two languages.
+const PRINTING_LANGUAGE = `CASE WHEN COALESCE(p.language, '') IN ('', 'en', 'English')
+  THEN 'English' ELSE p.language END`;
+
+/** Languages of the printings a scope owns, English first. */
+export function getOwnedLanguages(userIds) {
+  const scope = userScopeSql(userIds);
+  return db.all(
+    `SELECT DISTINCT ${PRINTING_LANGUAGE} AS language
+       FROM owned_printings op
+       JOIN printings p ON op.printing_id = p.id
+      WHERE op.user_id ${scope.clause} AND op.quantity > 0
+      ORDER BY language != 'English', language`,
+    scope.params
+  ).map((row) => row.language);
+}
+
 /** A CMC box's value from the query: a number, or null when left blank. */
 export function parseCmcBound(value) {
   if (value === undefined || value === null || value === '') return null;
@@ -178,6 +196,7 @@ export function getInventory(userIds, filters = {}) {
     availability = 'all', // 'all', 'available', 'in_decks', 'lent_out'
     commander = 'all', // 'all', 'eligible'
     condition = 'all', // 'all', 'unrecorded', or a code: NM, LP, MP, HP, DMG
+    language = 'all', // 'all', 'foreign' (anything but English), or a name from getOwnedLanguages
     rarity = 'all', // 'all' or an MTGJSON rarity: common, uncommon, rare, mythic, special, bonus
     rarities = [], // several of the above, any of which matches; wins over `rarity`
     cmcMin = null,
@@ -356,6 +375,22 @@ export function getInventory(userIds, filters = {}) {
     countParams.push(...scope.params, code);
   }
 
+  // Language filter: cards with at least one owned printing in that language.
+  if (language !== 'all') {
+    const clause = ` AND c.id IN (
+      SELECT p.card_id
+      FROM owned_printings op
+      JOIN printings p ON op.printing_id = p.id
+      WHERE op.user_id ${scope.clause} AND op.quantity > 0
+        AND ${PRINTING_LANGUAGE} ${language === 'foreign' ? '!=' : '='} ?
+    )`;
+    const value = language === 'foreign' ? 'English' : language;
+    sql += clause;
+    countSql += clause;
+    params.push(...scope.params, value);
+    countParams.push(...scope.params, value);
+  }
+
   // Rarity filter: cards with at least one owned printing at that rarity.
   // Rarity belongs to the printing, not the card — a common reprinted as a
   // mythic showcase is either, depending on which copy you hold.
@@ -482,6 +517,7 @@ export function getInventory(userIds, filters = {}) {
         p.collector_number,
         p.rarity,
         p.image_url,
+        ${PRINTING_LANGUAGE} as language,
         s.name as set_name,
         ${OWNED_COPY_PRICE} as price
       FROM owned_printings op
@@ -495,6 +531,11 @@ export function getInventory(userIds, filters = {}) {
     // from, so filtering to a subset of users is legible per-card rather than
     // just an opaque combined total.
     const owners = isMultiUser ? summarizeOwners(printings, usernamesById) : undefined;
+
+    // Filtered to a language, the row shows the copy that matched it.
+    const shown = language === 'all' ? printings : printings.filter((p) => (
+      language === 'foreign' ? p.language !== 'English' : p.language === language
+    ));
 
     // Who has the lent copies, for the badge's tooltip. Only queried for the
     // cards that have any out, which on most pages is none of them.
@@ -524,7 +565,7 @@ export function getInventory(userIds, filters = {}) {
       // Where several printings of a card are owned, the one with the most
       // copies represents the row; ties fall to the printings query's own
       // ordering, so the choice is stable between requests.
-      image_url: representativeImage(printings) || card.image_url,
+      image_url: representativeImage(shown) || card.image_url,
       available: card.total_owned - card.total_in_decks - card.total_lent_out,
       lent_to: lentTo,
       printings
@@ -661,6 +702,7 @@ export function getInventoryStats(userIds) {
     totalCopies: totalOwned,
     inDecks: totalInDecks,
     lentOut: totalLentOut,
+    languages: getOwnedLanguages(userIds),
     available: totalOwned - totalInDecks - totalLentOut,
     estimatedValue: estimatedValue?.total || 0,
     typeBreakdown: typeBreakdown || []

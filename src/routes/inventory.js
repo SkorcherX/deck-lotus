@@ -102,6 +102,7 @@ router.get('/', authenticate, (req, res, next) => {
       availability: availability || 'all',
       commander: commander || 'all',
       condition: normalizeConditionFilter(condition),
+      language: String(req.query.language || 'all'),
       // A comma list, like the Browse page's rarity boxes; any of them matches.
       rarities: String(rarity || '').split(',').filter((r) => RARITIES.includes(r)),
       cmcMin: parseCmcBound(req.query.cmcMin),
